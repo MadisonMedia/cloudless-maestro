@@ -1,188 +1,110 @@
 {
   "config": {
+    "abort": {
+      "single_instance_allowed": "Maestro ist schon eingerichtet. Rhythmen, Phasen und Tagesabläufe legst du auf der Maestro-Seite an."
+    },
     "step": {
       "user": {
-        "title": "Neuer Rhythmus",
-        "description": "Ein Rhythmus ist ein eigener Tagesplan, zum Beispiel für die Wohnung, ein Terrarium oder ein Kinderzimmer. Tageszeiten, Tagesmodelle, Wochenplan und Regeln stellst du auf der Seite **Maestro** in der Seitenleiste ein.",
+        "title": "Maestro einrichten",
+        "description": "Maestro legt einen ersten Rhythmus mit Beispielphasen an. Alles Weitere stellst du auf der Maestro-Seite ein. Du erreichst sie über das Gerät eines Rhythmus, über die Karte oder, wenn du willst, über die Seitenleiste.",
         "data": {
-          "name": "Name",
-          "template": "Beginnen mit",
-          "palette": "Farben"
+          "sidebar": "Maestro in der Seitenleiste zeigen"
         }
       }
     }
   },
-  "selector": {
-    "template": {
-      "options": {
-        "day": "Ein typischer Tag: Aufstehen, Morgen, Mittag, Nachmittag, Abend, Einschlafen",
-        "empty": "Eine Tageszeit, zum Selbstaufbauen"
-      }
-    },
-    "palette": {
-      "options": {
-        "ha": "Die Farben von Home Assistant",
-        "earth": "Erde: tiefe, warme Töne"
-      }
-    },
-    "until": {
-      "options": {
-        "next_change": "Bis zum nächsten Wechsel",
-        "duration": "Für eine Dauer",
-        "time": "Bis Uhrzeit",
-        "next_day": "Bis zum nächsten Tag",
-        "reset": "Bis zurückgesetzt"
-      }
-    },
-    "rule_mode": {
-      "options": {
-        "toggle": "Umschalten",
-        "on": "An",
-        "off": "Aus"
+  "options": {
+    "step": {
+      "init": {
+        "title": "Maestro",
+        "description": "Die Maestro-Seite liegt unter [{url}]({url}). Du erreichst sie auch über das Gerät eines Rhythmus und über das Zahnrad in der Karte.",
+        "data": {
+          "sidebar": "Maestro in der Seitenleiste zeigen"
+        }
       }
     }
   },
   "entity": {
     "sensor": {
-      "time_of_day": {
-        "name": "Tageszeit"
-      },
-      "model": {
-        "name": "Tagesmodell"
+      "phase": {
+        "name": "Phase"
       },
       "next_change": {
         "name": "Nächster Wechsel"
-      },
-      "progress": {
-        "name": "Fortschritt"
       }
     },
     "select": {
-      "choose": {
-        "name": "Tageszeit wählen"
-      }
-    },
-    "binary_sensor": {
-      "overridden": {
-        "name": "Übersteuert"
-      }
-    },
-    "switch": {
-      "rule_active": {
-        "name": "Regel {name}"
+      "set_phase": {
+        "name": "Phase setzen"
       }
     }
   },
-  "device_automation": {
-    "trigger_type": {
-      "begins": "Eine Tageszeit beginnt",
-      "ends": "Eine Tageszeit endet",
-      "changes": "Die Tageszeit wechselt"
+  "exceptions": {
+    "not_loaded": {
+      "message": "Maestro ist nicht eingerichtet."
     },
-    "condition_type": {
-      "is": "Die Tageszeit ist eine von",
-      "is_overridden": "Der Plan ist übersteuert"
-    },
-    "extra_fields": {
-      "time_of_day": "Tageszeit",
-      "times_of_day": "Tageszeiten",
-      "offset": "Versatz in Minuten (negativ: vor der geplanten Zeit)"
+    "unknown_rhythm": {
+      "message": "Den Rhythmus {rhythm} gibt es nicht."
     }
   },
   "services": {
-    "pin": {
-      "name": "Tageszeit festsetzen",
-      "description": "Setzt eine Tageszeit des heutigen Modells oder den Grundzustand bis zu einem gewählten Ende. Die aktuelle Tageszeit festzusetzen heißt halten. Eine neue Festsetzung ersetzt die vorige.",
+    "start_phase": {
+      "name": "Phase starten",
+      "description": "Legt eine Phase über den Plan, für eine Dauer, bis zu einer Uhrzeit oder offen. Ohne Angabe gilt die Standarddauer der Phase. Beginnt laut Plan eine wichtige Phase, endet sie dort.",
       "fields": {
-        "time_of_day": {
-          "name": "Tageszeit",
-          "description": "Der Schlüssel der Tageszeit, zum Beispiel einschlafen. Die Seite Maestro zeigt jeden Schlüssel."
+        "rhythm": {
+          "name": "Rhythmus",
+          "description": "Das Gerät des Rhythmus."
         },
-        "until": {
-          "name": "Ende",
-          "description": "Bis zum nächsten Wechsel: bis der Plan eine spätere Tageszeit beginnt oder der Tag endet. Eine Dauer oder Uhrzeit endet spätestens, wenn der nächste Tag beginnt."
+        "phase": {
+          "name": "Phase",
+          "description": "Schlüssel der Phase, z. B. party."
         },
         "duration": {
           "name": "Dauer",
-          "description": "Für das Ende „Für eine Dauer“."
+          "description": "Wie lange die Phase gilt."
         },
-        "time": {
-          "name": "Uhrzeit",
-          "description": "Für das Ende „Bis Uhrzeit“."
+        "until": {
+          "name": "Bis",
+          "description": "Uhrzeit, bis zu der die Phase gilt."
+        },
+        "open": {
+          "name": "Offen",
+          "description": "Gilt, bis jemand zum Plan zurückkehrt."
         }
       }
     },
-    "resume": {
+    "resume_plan": {
       "name": "Zurück zum Plan",
-      "description": "Beendet eine Festsetzung. Tagesanpassungen bleiben."
-    },
-    "adjust_day": {
-      "name": "Tag anpassen",
-      "description": "Ändert ein einzelnes Datum: ein anderes Tagesmodell, andere Startzeiten, ein anderes Tagesende. Nur was du nennst, ändert sich, der Rest folgt dem Modell.",
+      "description": "Beendet eine Sonder- oder Handphase.",
       "fields": {
-        "date": {
-          "name": "Datum",
-          "description": "Ohne Datum heute. Bevor ein Tag beginnt, ist heute der kommende Tag."
-        },
-        "model": {
-          "name": "Tagesmodell",
-          "description": "Der Schlüssel eines anderen Tagesmodells für dieses Datum."
-        },
-        "times": {
-          "name": "Startzeiten",
-          "description": "Tageszeiten mit neuer Startzeit, zum Beispiel einschlafen: 23:30. Mit +1 am Folgetag, zum Beispiel 01:00+1."
-        },
-        "end": {
-          "name": "Tagesende",
-          "description": "Ein neues Tagesende, zum Beispiel 00:30+1."
+        "rhythm": {
+          "name": "Rhythmus",
+          "description": "Das Gerät des Rhythmus."
         }
       }
     },
-    "clear_day": {
-      "name": "Tagesanpassung entfernen",
-      "description": "Das Datum folgt wieder dem Plan.",
+    "confirm": {
+      "name": "Bestätigen",
+      "description": "Beendet eine Phase, die auf Bestätigung wartet, z. B. den Wecker.",
       "fields": {
-        "date": {
-          "name": "Datum",
-          "description": "Ohne Datum heute."
+        "rhythm": {
+          "name": "Rhythmus",
+          "description": "Das Gerät des Rhythmus."
         }
       }
     },
-    "refresh_calendars": {
-      "name": "Kalender neu lesen",
-      "description": "Liest die verknüpften Kalender sofort statt bei der nächsten regulären Aktualisierung."
-    },
-    "toggle_rule": {
-      "name": "Regel umschalten",
-      "description": "Schaltet die Leuchten einer Regel wie ein Taster der Regel: aus, wenn eine davon an ist, sonst an mit den Werten der aktuellen Tageszeit oder den gemerkten Werten.",
+    "snooze": {
+      "name": "Schlummern",
+      "description": "Schiebt eine wartende Phase auf, z. B. das Klingeln des Weckers.",
       "fields": {
-        "rule": {
-          "name": "Regel",
-          "description": "Der Name oder der Schlüssel der Regel."
+        "rhythm": {
+          "name": "Rhythmus",
+          "description": "Das Gerät des Rhythmus."
         },
-        "mode": {
-          "name": "Modus",
-          "description": "Umschalten, oder immer an beziehungsweise aus."
-        }
-      }
-    },
-    "forget": {
-      "name": "Gedächtnis löschen",
-      "description": "Vergisst, was von Hand eingestellt wurde. Die Leuchten gehen wieder mit den Werten der Tageszeit an.",
-      "fields": {
-        "lights": {
-          "name": "Leuchten",
-          "description": "Ohne Leuchten alle Leuchten des Rhythmus."
-        }
-      }
-    },
-    "resume_fade": {
-      "name": "Verlauf fortsetzen",
-      "description": "Setzt einen Verlauf über die Tageszeit fort, der von Hand unterbrochen wurde: Die Leuchte geht auf den Wert, den sie jetzt hätte, und läuft von dort bis zum Ende weiter.",
-      "fields": {
-        "lights": {
-          "name": "Leuchten",
-          "description": "Ohne Leuchten alle unterbrochenen Verläufe des Rhythmus."
+        "minutes": {
+          "name": "Minuten",
+          "description": "Ohne Angabe gilt die Schlummerzeit der Phase."
         }
       }
     }

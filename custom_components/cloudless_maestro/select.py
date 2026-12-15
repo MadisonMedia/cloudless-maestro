@@ -1,51 +1,61 @@
-"""Choose a time of day: the choice pins it until the next change."""
+"""Select of a rhythm: set a phase by hand until the plan's next phase."""
 
 from __future__ import annotations
 
 from homeassistant.components.select import SelectEntity
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from . import MaestroConfigEntry
+from .const import SOURCE_MANUAL
 from .entity import MaestroEntity
-from .rhythm import Rhythm
-from .schedule import PIN_NEXT_CHANGE
+from .maestro import Maestro
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
+    hass: HomeAssistant, entry: MaestroConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
-    """Set up a rhythm's select."""
-    async_add_entities([TimeOfDaySelect(entry.runtime_data)])
+    """Add the select of every rhythm, and of rhythms added later."""
+    maestro = entry.runtime_data
+    maestro.register_entity_factory(lambda rid: [PhaseSelect(maestro, rid)], async_add_entities)
 
 
-class TimeOfDaySelect(MaestroEntity, SelectEntity):
-    """The current time of day. Choosing one pins it until the plan catches up."""
+class PhaseSelect(MaestroEntity, SelectEntity):
+    """Choose a phase by name."""
 
-    def __init__(self, rhythm: Rhythm) -> None:
+    def __init__(self, maestro: Maestro, rid: str) -> None:
         """Initialize."""
-        super().__init__(rhythm, "choose")
+        super().__init__(maestro, rid, "set_phase")
+
+    def _names(self) -> dict[str, str]:
+        """Return phase key → shown name, unique within the rhythm."""
+        names: dict[str, str] = {}
+        seen: set[str] = set()
+        for pid, phase in self.maestro.phases_of(self.rid).items():
+            name = phase["name"]
+            if name in seen:
+                name = f"{name} ({pid})"
+            seen.add(name)
+            names[pid] = name
+        return names
 
     @property
     def options(self) -> list[str]:
-        """Return the times of day of today's model and the base state."""
-        if self.rhythm.state is None:
-            return [self.rhythm.options["base"]["key"]]
-        options = self.rhythm.choosable()
-        current = self.rhythm.state.key
-        return options if current in options else [*options, current]
+        """Return the names of the rhythm's phases."""
+        if not self.available:
+            return []
+        return list(self._names().values())
 
     @property
     def current_option(self) -> str | None:
-        """Return the current time of day."""
-        return self.rhythm.state.key if self.rhythm.state else None
-
-    @property
-    def icon(self) -> str | None:
-        """Return the icon of the current time of day."""
-        item = self.rhythm.time_of_day(self.current_option)
-        return item["icon"] if item else None
+        """Return the name of the current phase."""
+        if not self.available:
+            return None
+        return self._names().get(self.maestro.current(self.rid).current["phase"])
 
     async def async_select_option(self, option: str) -> None:
-        """Pin the chosen time of day until the next change."""
-        await self.rhythm.async_pin(option, PIN_NEXT_CHANGE)
+        """Set the phase until the plan's next phase begins."""
+        for pid, name in self._names().items():
+            if name == option:
+                self.maestro.start_phase(self.rid, pid, kind=SOURCE_MANUAL)
+                return
