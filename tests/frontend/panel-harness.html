@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maestro · Einrichtungsseite (Harness)</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=swap">
+<style>
+  html, body { margin: 0; height: 100%; font-family: Roboto, "Segoe UI", system-ui, sans-serif; }
+  body.light {
+    --primary-background-color: #fafafa; --card-background-color: #ffffff; --primary-text-color: #212121;
+    --secondary-text-color: #727272; --divider-color: rgba(0, 0, 0, .12); --primary-color: #009ac7;
+    --text-primary-color: #ffffff; --app-header-background-color: #fafafa; --app-header-text-color: #212121;
+    background: #fafafa;
+  }
+  body.dark {
+    --primary-background-color: #111111; --card-background-color: #1c1c1c; --primary-text-color: #e1e1e1;
+    --secondary-text-color: #9b9b9b; --divider-color: rgba(225, 225, 225, .12); --primary-color: #009ac7;
+    --text-primary-color: #ffffff; --app-header-background-color: #111111; --app-header-text-color: #e1e1e1;
+    background: #111111;
+  }
+  cloudless-maestro-panel { display: block; height: 100vh; }
+</style>
+</head>
+<body>
+<script type="module">
+  import { makeHass, defineFakes } from "./panel-harness-data.js";
+  import "../../custom_components/cloudless_maestro/frontend/maestro-panel.js";
+
+  const q = new URLSearchParams(location.search);
+  const dark = q.get("theme") === "dark";
+  document.body.className = dark ? "dark" : "light";
+  if (q.get("icons") !== "0") defineFakes();
+  const panel = document.createElement("cloudless-maestro-panel");
+  panel.narrow = q.get("narrow") === "1";
+  document.body.appendChild(panel);
+  const hass = makeHass({ dark, language: q.get("lang") || "de" });
+  panel.hass = hass;
+  window.panel = panel;
+  window.hass = hass;
+</script>
+</body>
+</html>

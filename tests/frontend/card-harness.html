@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maestro-Karte · Testseite</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=swap">
+<style>
+  :root.dark { --primary-text-color: #e1e1e1; --secondary-text-color: #9b9b9b; --divider-color: rgba(225,225,225,.12);
+    --card-background-color: #1c1c1c; --ha-card-background: #1c1c1c; --primary-color: #03a9f4; --page-bg: #111111; color-scheme: dark; }
+  :root.light { --primary-text-color: #212121; --secondary-text-color: #727272; --divider-color: rgba(0,0,0,.12);
+    --card-background-color: #ffffff; --ha-card-background: #ffffff; --primary-color: #03a9f4; --page-bg: #f0f0f0; color-scheme: light; }
+  body { margin: 0; background: var(--page-bg); font-family: Roboto, Noto, sans-serif; color: var(--primary-text-color); }
+  #wrap { padding: 24px; display: inline-block; }
+  #slot { width: var(--w, 720px); }
+</style>
+<script type="module">
+  const params = new URLSearchParams(location.search);
+  const scene = params.get("scene") || "day";
+  const theme = params.get("theme") || "dark";
+  const width = Number(params.get("w") || 1284);
+  const palette = params.get("palette") || "himmel";
+  const weather = params.get("weather") !== "0";
+  const events = params.get("events") !== "0";
+  const buttons = params.get("buttons") || "auto";
+  const lang = params.get("lang") || "de";
+  document.documentElement.className = theme;
+  document.getElementById("slot").style.setProperty("--w", `${width}px`);
+
+  const data = await import("./card-harness-data.js");
+  const S = data.SCENES[scene];
+  const FIXED = new Date(data.nowIso(S.now)).getTime();
+  const RealDate = Date;
+  class FakeDate extends RealDate {
+    constructor(...a) { if (a.length) super(...a); else super(FIXED); }
+    static now() { return FIXED; }
+  }
+  window.Date = FakeDate;
+
+  // Stub of ha-card and ha-icon (icons from @mdi/js on the CDN).
+  const mdi = await import("https://cdn.jsdelivr.net/npm/@mdi/js@7.4.47/+esm");
+  customElements.define("ha-card", class extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" }).innerHTML = `<style>:host{display:block;border-radius:var(--ha-card-border-radius,12px);
+        box-shadow:var(--ha-card-box-shadow,none);border:1px solid var(--divider-color);background:var(--ha-card-background,var(--card-background-color))}</style><slot></slot>`;
+    }
+  });
+  customElements.define("ha-icon", class extends HTMLElement {
+    static get observedAttributes() { return ["icon"]; }
+    constructor() { super(); this.attachShadow({ mode: "open" }); }
+    attributeChangedCallback() { this.render(); }
+    connectedCallback() { this.render(); }
+    render() {
+      const name = (this.getAttribute("icon") || "").replace("mdi:", "");
+      const key = "mdi" + name.split("-").map((p) => p[0].toUpperCase() + p.slice(1)).join("");
+      const d = mdi[key] || mdi.mdiHelpCircleOutline;
+      this.shadowRoot.innerHTML = `<style>:host{display:inline-flex;width:var(--mdc-icon-size,24px);height:var(--mdc-icon-size,24px)}svg{width:100%;height:100%;fill:currentColor}</style><svg viewBox="0 0 24 24"><path d="${d}"></path></svg>`;
+    }
+  });
+
+  const log = (...a) => { (window.__calls = window.__calls || []).push(a); };
+  // A small simulation of the backend so the card's transitions can be seen.
+  const clone = (x) => JSON.parse(JSON.stringify(x));
+  const base = clone(S.snap);
+  let snap = clone(S.snap);
+  if (params.get("adjusted")) snap.adjusted = true;
+  let subCb = null;
+  const NOW = FIXED;
+  const nowIso = data.isoOfMs(NOW);
+  const ms = (x) => new RealDate(x).getTime();
+  const push = () => subCb && subCb(clone(snap));
+  const atDate = (date, hm) => `${date}T${hm}:00+01:00`;
+  function recompute() {
+    const tl = snap.timeline.filter((x) => !x.base).sort((a, b) => ms(a.start) - ms(b.start));
+    for (let i = 0; i < tl.length - 1; i++) if (ms(tl[i].end) > ms(tl[i + 1].start)) tl[i].end = tl[i + 1].start;
+    const filled = [];
+    let cursor = ms(base.timeline[0].start);
+    for (const x of tl.filter((x) => ms(x.end) > ms(x.start))) {
+      if (ms(x.start) > cursor) filled.push({ phase: "nacht", start: data.isoOfMs(cursor), end: x.start, entry: null, date: null, base: true, sun_start: false, sun_end: false, changed: false, status: "planned" });
+      filled.push(x);
+      cursor = ms(x.end);
+    }
+    const last = base.timeline[base.timeline.length - 1];
+    if (cursor < ms(last.end)) filled.push({ ...last, start: data.isoOfMs(cursor) });
+    for (const x of filled) x.status = ms(x.end) <= NOW ? "done" : ms(x.start) <= NOW ? "running" : "planned";
+    snap.timeline = filled;
+    if (!snap.override) {
+      const i = filled.findIndex((x) => ms(x.start) <= NOW && NOW < ms(x.end));
+      const c = filled[i];
+      snap.current = { phase: c.phase, source: c.base ? "base" : "plan", status: "running", start: c.start, end: c.end, planned_end: c.end, snoozed_until: null, entry: c.entry, date: c.date };
+      const n = filled.slice(i + 1).find((x) => x.phase !== c.phase);
+      snap.next = n ? { phase: n.phase, start: n.start, after_confirm: !!data.PHASES[c.phase].confirm } : null;
+      snap.plan_now = null;
+    }
+  }
+  function act(m) {
+    const ph = data.PHASES[m.phase] || {};
+    if (m.action === "start") {
+      let end = m.until || (m.duration ? data.isoOfMs(NOW + m.duration * 60000) : m.open ? null : ph.duration ? data.isoOfMs(NOW + ph.duration * 60000) : null);
+      const kind = ph.quick ? "special" : "manual";
+      const planCur = snap.override ? snap.plan_now : { phase: snap.current.phase, end: snap.current.end };
+      snap.override = { phase: m.phase, kind, start: nowIso, end, capped_by: !end ? { phase: "wecker", start: data.nowIso(1440 + 390) } : null };
+      snap.current = { phase: m.phase, source: kind, status: "running", start: nowIso, end, planned_end: end, snoozed_until: null, entry: null, date: null };
+      snap.plan_now = planCur;
+      snap.next = null;
+    } else if (m.action === "update" && snap.override) {
+      const end = m.open ? null : m.until;
+      snap.override.end = end;
+      snap.override.capped_by = end ? null : { phase: "wecker", start: data.nowIso(1440 + 390) };
+      snap.current.end = end;
+    } else if (m.action === "resume") {
+      snap.override = null;
+      recompute();
+    } else if (m.action === "shift") {
+      const x = snap.timeline.find((t) => t.entry === m.entry && t.date === m.date);
+      if (x) {
+        if (m.start) x.start = atDate(m.date, m.start);
+        if (m.end) x.end = atDate(m.date, m.end);
+        x.changed = true;
+      }
+      recompute();
+    } else if (m.action === "restore") {
+      snap = clone(base);
+      snap.adjusted = false;
+    } else if (m.action === "reset_day") {
+      snap = clone(base);
+    }
+    setTimeout(push, 60);
+  }
+
+  const hass = {
+    language: lang,
+    locale: { language: lang, time_format: "24" },
+    user: { is_admin: true },
+    themes: { darkMode: theme === "dark" },
+    config: { unit_system: { temperature: "°C" } },
+    states: {
+      "weather.home": { state: "partlycloudy", attributes: { temperature: 4.4 } },
+      "sun.sun": { state: S.now % 1440 > 1000 || S.now % 1440 < 500 ? "below_horizon" : "above_horizon", attributes: {} },
+    },
+    connection: {
+      subscribeMessage(cb, msg) {
+        log("subscribe", msg);
+        if (msg.type === "cloudless_maestro/subscribe") { subCb = cb; setTimeout(push, 10); }
+        if (msg.type === "weather/subscribe_forecast" && msg.forecast_type === "daily") setTimeout(() => cb({ type: "daily", forecast: data.dailyFrom(S.now) }), 10);
+        else if (msg.type === "weather/subscribe_forecast") setTimeout(() => cb({ type: "hourly", forecast: data.forecastFrom(S.now) }), 10);
+        return Promise.resolve(() => log("unsub", msg.type));
+      },
+    },
+    callWS(msg) {
+      log("ws", msg);
+      if (msg.type === "cloudless_maestro/rhythms") return Promise.resolve([{ id: "matt", name: "Matt", icon: "mdi:account", kind: "person" }]);
+      if (msg.type === "history/history_during_period") return Promise.resolve({ [msg.entity_ids[0]]: data.historyUntil(S.now) });
+      if (msg.type === "cloudless_maestro/action") act(msg);
+      return Promise.resolve({});
+    },
+    callApi(method, path) {
+      log("api", method, path);
+      const id = path.split("?")[0].replace("calendars/", "");
+      return Promise.resolve(data.EVENTS[id] || []);
+    },
+  };
+
+  await import("../../custom_components/cloudless_maestro/frontend/maestro-card.js");
+  const card = document.createElement("cloudless-maestro-card");
+  const cfg = { type: "custom:cloudless-maestro-card", rhythm: "matt", palette, buttons };
+  if (weather) cfg.weather_entity = "weather.home";
+  if (events) cfg.calendar_entities = ["calendar.familie", "calendar.arbeit"];
+  if (params.get("next")) cfg.next_day = params.get("next");
+  if (params.get("layout")) cfg.layout = params.get("layout");
+  if (params.get("cols")) cfg.grid_options = { columns: params.get("cols") === "full" ? "full" : Number(params.get("cols")) };
+  if (params.get("preview")) card.preview = true;
+  if (params.get("cfg")) Object.assign(cfg, JSON.parse(params.get("cfg")));
+  card.setConfig(cfg);
+  card.hass = hass;
+  document.getElementById("slot").appendChild(card);
+  window.__card = card;
+  setTimeout(() => { document.body.dataset.ready = "1"; }, 600);
+</script>
+</head>
+<body>
+<div id="wrap"><div id="slot"></div></div>
+</body>
+</html>
