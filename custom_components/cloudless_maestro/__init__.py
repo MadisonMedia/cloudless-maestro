@@ -53,6 +53,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: MaestroConfigEntry) -> b
     maestro = Maestro(hass, entry)
     await maestro.async_load()
     entry.runtime_data = maestro
+    # Before the platforms: the room sensors ask Who right away.
+    entry.async_on_unload(maestro.who.async_stop)
+    await maestro.who.async_start()
     await async_register_panel(hass, bool(entry.options.get(CONF_SIDEBAR, False)))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     maestro.async_start()

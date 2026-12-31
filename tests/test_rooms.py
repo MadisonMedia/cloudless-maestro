@@ -7,12 +7,9 @@ import sys
 from types import ModuleType
 from typing import Any
 
-from homeassistant.config_entries import SIGNAL_CONFIG_ENTRY_CHANGED, ConfigEntryChange
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.dispatcher import async_dispatcher_send
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 import voluptuous as vol
 
 from custom_components.cloudless_maestro.model import validate_config
@@ -22,14 +19,16 @@ from .test_init import _sun
 WHO = "cloudless_who"
 
 
+LISTENERS: list[Any] = []
+
+
 class FakeWho:
-    """What Maestro reads from Who."""
+    """What Who knows, behind its public interface."""
 
     def __init__(self, rooms: dict[str, str | None]) -> None:
         self.rooms = rooms
-        self.listeners: list[Any] = []
 
-    def person_list(self) -> list[dict[str, Any]]:
+    def persons(self) -> list[dict[str, Any]]:
         return [{"id": "p_alex", "name": "Alex", "picture": None}, {"id": "p_kim", "name": "Kim", "picture": None}]
 
     def room_list(self) -> list[dict[str, Any]]:
@@ -37,30 +36,40 @@ class FakeWho:
 
     def assign(self, area: str, person: str | None) -> None:
         self.rooms[area] = person
-        for listener in list(self.listeners):
-            listener()
+        _tell()
+
+
+def _tell() -> None:
+    for listener in list(LISTENERS):
+        listener()
 
 
 @pytest.fixture(autouse=True)
-def _who_api(monkeypatch: pytest.MonkeyPatch) -> None:
-    def subscribe(hass: HomeAssistant, listener: Any) -> Any:
-        who = hass.data[WHO]
-        who.listeners.append(listener)
-        return lambda: who.listeners.remove(listener)
+def who_api(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    """The interface of Who. Its listeners outlast a reload."""
 
+    def subscribe(hass: HomeAssistant, listener: Any) -> Any:
+        LISTENERS.append(listener)
+        return lambda: LISTENERS.remove(listener)
+
+    LISTENERS.clear()
     package, api = ModuleType(f"custom_components.{WHO}"), ModuleType(f"custom_components.{WHO}.api")
     api.async_subscribe = subscribe
+    api.available = lambda hass: WHO in hass.data
+    api.persons = lambda hass: hass.data[WHO].persons() if WHO in hass.data else []
+    api.rooms = lambda hass: hass.data[WHO].room_list() if WHO in hass.data else []
     monkeypatch.setitem(sys.modules, package.__name__, package)
     monkeypatch.setitem(sys.modules, api.__name__, api)
+    return api
 
 
 def _set_who(hass: HomeAssistant, who: FakeWho | None) -> None:
-    """Load, reload or unload Who, as Home Assistant reports it."""
+    """Load, reload or unload Who."""
     if who is None:
         hass.data.pop(WHO, None)
     else:
         hass.data[WHO] = who
-    async_dispatcher_send(hass, SIGNAL_CONFIG_ENTRY_CHANGED, ConfigEntryChange.UPDATED, MockConfigEntry(domain=WHO))
+    _tell()
 
 
 def _two_rhythms(maestro) -> dict[str, Any]:
@@ -128,10 +137,10 @@ async def test_who_reloads_and_rooms_change(hass: HomeAssistant, setup_maestro) 
         assert hass.states.get("sensor.bad_phase").state == "morgen"
 
         assert await hass.config_entries.async_unload(maestro.entry.entry_id)
-        assert who.listeners == []
+        assert LISTENERS == []
 
 
-async def test_without_who(hass: HomeAssistant, setup_maestro) -> None:
+async def test_who_comes_later(hass: HomeAssistant, setup_maestro) -> None:
     maestro = await setup_maestro()
     assert not maestro.who.available
     assert maestro.who.persons() == []
@@ -149,3 +158,20 @@ async def test_a_person_has_one_rhythm(hass: HomeAssistant, setup_maestro) -> No
         validate_config(copy.deepcopy(config))
     config["rhythms"]["kim"]["kind"] = "room"
     assert validate_config(config)["rhythms"]["kim"]["person"] is None
+
+
+async def test_without_who(hass: HomeAssistant, setup_maestro, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sys.modules, f"custom_components.{WHO}.api", None)
+    maestro = await setup_maestro()
+    assert not maestro.who.available
+    assert (maestro.who.persons(), maestro.who.rooms()) == ([], {})
+
+
+async def test_an_older_who_is_left_alone(
+    hass: HomeAssistant, setup_maestro, who_api: ModuleType, caplog: pytest.LogCaptureFixture
+) -> None:
+    del who_api.rooms
+    hass.data[WHO] = FakeWho({"bad": "p_alex"})
+    maestro = await setup_maestro()
+    assert not maestro.who.available
+    assert "Cloudless Who 0.1.0b2 or newer" in caplog.text

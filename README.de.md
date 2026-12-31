@@ -75,7 +75,7 @@ Jeder Rhythmus ist ein Gerät:
 | Nächster Wechsel | Wann die nächste Phase beginnt |
 | Phase setzen | Eine Auswahl, die eine Phase bis zur nächsten geplanten setzt |
 
-Mit Cloudless Who gibt es außerdem einen Sensor für jeden Raum aus Who, etwa `sensor.bad_phase`: die Phase der Person, der der Raum zugeordnet ist, mit `person` und `rhythm` und denselben Attributen wie oben. Er ist unbekannt, solange der Raum keine Person hat oder die Person keinen Rhythmus. Die Person eines Rhythmus wählst du auf der Maestro-Seite über den Stift neben den Rhythmen.
+Mit Cloudless Who (ab 0.1.0b2) gibt es außerdem einen Sensor für jeden Raum aus Who, etwa `sensor.bad_phase`: die Phase der Person, der der Raum zugeordnet ist, mit `person` und `rhythm` und denselben Attributen wie oben. Er ist unbekannt, solange der Raum keine Person hat oder die Person keinen Rhythmus. Die Person eines Rhythmus wählst du auf der Maestro-Seite über den Stift neben den Rhythmen.
 
 | Aktion | Zweck |
 | --- | --- |
