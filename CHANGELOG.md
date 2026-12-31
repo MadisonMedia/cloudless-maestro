@@ -6,7 +6,7 @@ Restart Home Assistant after updating, then reload the browser or app once.
 
 ### Added
 
-- **Rooms follow persons,** together with Cloudless Who. Choose on the Maestro page which person a rhythm belongs to. Every room of Who then gets a sensor with the phase of the person it is assigned to, and changes at once when someone else takes over the room. Without a person the sensor is unknown. Maestro still works without Who.
+- **Rooms follow persons,** together with Cloudless Who. Choose on the Maestro page which person a rhythm belongs to. Every room of Who then gets a sensor with the phase of the person it is assigned to, and changes at once when someone else takes over the room. Without a person the sensor is unknown. This needs Cloudless Who 0.1.0b2 or newer. Maestro still works without Who.
 
 ## 0.2.0b1
 

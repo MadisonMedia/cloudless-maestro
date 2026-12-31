@@ -2,78 +2,51 @@
 
 from __future__ import annotations
 
-import sys
+import logging
 from typing import Any
 
-from homeassistant.config_entries import SIGNAL_CONFIG_ENTRY_CHANGED, ConfigEntry, ConfigEntryChange
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers import area_registry as ar
-from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.importlib import async_import_module
 
-WHO_DOMAIN = "cloudless_who"
-WHO_API = f"custom_components.{WHO_DOMAIN}.api"
+_LOGGER = logging.getLogger(__name__)
+
+WHO_API = "custom_components.cloudless_who.api"
 
 
 class WhoLink:
-    """Reads persons and rooms from Who and passes its changes on, also after Who was reloaded."""
+    """Reads persons and rooms from Who and passes its changes on, also when Who comes, goes or is reloaded."""
 
     def __init__(self, hass: HomeAssistant) -> None:
         """Initialize."""
         self.hass = hass
+        self._api: Any = None
         self._listeners: list[CALLBACK_TYPE] = []
-        self._followed: Any = None
-        self._unsub_who: CALLBACK_TYPE | None = None
-        self._unsub_entries: CALLBACK_TYPE | None = None
-
-    @property
-    def _who(self) -> Any:
-        """The running instance of Who, or None."""
-        return self.hass.data.get(WHO_DOMAIN)
+        self._unsub: CALLBACK_TYPE | None = None
 
     @property
     def available(self) -> bool:
         """Return whether Who is set up."""
-        return self._who is not None
+        return self._api is not None and self._api.available(self.hass)
 
-    @callback
-    def async_start(self) -> None:
-        """Follow Who, whether it is there already or comes later."""
-        self._unsub_entries = async_dispatcher_connect(self.hass, SIGNAL_CONFIG_ENTRY_CHANGED, self._entry_changed)
-        self._follow()
+    async def async_start(self) -> None:
+        """Follow Who if it is installed, whether it is set up already or later."""
+        try:
+            api = await async_import_module(self.hass, WHO_API)
+        except ImportError:
+            return
+        if not hasattr(api, "rooms"):
+            _LOGGER.warning("Rooms follow persons only with Cloudless Who 0.1.0b2 or newer, please update it")
+            return
+        self._api = api
+        self._unsub = api.async_subscribe(self.hass, self._notify)
 
     @callback
     def async_stop(self) -> None:
         """Stop following."""
-        for unsub in (self._unsub_entries, self._unsub_who):
-            if unsub is not None:
-                unsub()
-        self._unsub_entries = self._unsub_who = self._followed = None
-
-    @callback
-    def _entry_changed(self, _change: ConfigEntryChange, entry: ConfigEntry) -> None:
-        if entry.domain == WHO_DOMAIN and self._who is not self._followed:
-            self._follow()
-            self._notify()
-
-    def _follow(self) -> None:
-        if self._unsub_who is not None:
-            self._unsub_who()
-            self._unsub_who = None
-        self._followed = self._who
-        if self._followed is not None:
-            if (api := sys.modules.get(WHO_API)) is not None:
-                self._unsub_who = api.async_subscribe(self.hass, self._notify)
-            else:
-                self.hass.async_create_task(self._async_load(self._followed), "cloudless_maestro who")
-
-    async def _async_load(self, who: Any) -> None:
-        """Import the interface of Who outside the event loop, then follow it."""
-        await async_import_module(self.hass, WHO_API)
-        # Maestro may have stopped, or Who may have been reloaded, while the import ran.
-        if self._followed is who and self._unsub_who is None:
-            self._follow()
-            self._notify()
+        if self._unsub is not None:
+            self._unsub()
+            self._unsub = None
 
     @callback
     def async_add_listener(self, listener: CALLBACK_TYPE) -> CALLBACK_TYPE:
@@ -94,10 +67,9 @@ class WhoLink:
 
     def persons(self) -> list[dict[str, Any]]:
         """All persons: id, name and picture."""
-        who = self._who
-        if who is None:
+        if self._api is None:
             return []
-        return [{"id": p["id"], "name": p["name"], "picture": p.get("picture")} for p in who.person_list()]
+        return [{"id": p["id"], "name": p["name"], "picture": p.get("picture")} for p in self._api.persons(self.hass)]
 
     def person_name(self, person: str | None) -> str | None:
         """Name of a person, or None."""
@@ -105,8 +77,7 @@ class WhoLink:
 
     def rooms(self) -> dict[str, str | None]:
         """The rooms Who keeps: area → person."""
-        who = self._who
-        return {room["area"]: room["person"] for room in who.room_list()} if who is not None else {}
+        return {room["area"]: room["person"] for room in self._api.rooms(self.hass)} if self._api is not None else {}
 
     def area_name(self, area: str) -> str:
         """Name of an area."""

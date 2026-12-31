@@ -75,7 +75,7 @@ Each rhythm is a device:
 | Next change | When the next phase begins |
 | Set phase | A select that sets a phase until the plan's next one |
 
-With Cloudless Who there is also a sensor for each of its rooms, such as `sensor.bathroom_phase`: the phase of the person the room is assigned to, with `person` and `rhythm` and the same attributes as above. It is unknown while the room has no person, or the person no rhythm. Choose the person of a rhythm on the Maestro page, with the pencil next to the rhythms.
+With Cloudless Who (0.1.0b2 or newer) there is also a sensor for each of its rooms, such as `sensor.bathroom_phase`: the phase of the person the room is assigned to, with `person` and `rhythm` and the same attributes as above. It is unknown while the room has no person, or the person no rhythm. Choose the person of a rhythm on the Maestro page, with the pencil next to the rhythms.
 
 | Action | Purpose |
 | --- | --- |

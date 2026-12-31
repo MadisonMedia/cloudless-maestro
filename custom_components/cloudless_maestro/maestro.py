@@ -98,7 +98,6 @@ class Maestro:
 
     async def async_stop(self) -> None:
         """Cancel timers and write pending data."""
-        self.who.async_stop()
         for cancel in self._timers.values():
             cancel()
         self._timers.clear()
@@ -182,7 +181,6 @@ class Maestro:
     @callback
     def async_start(self) -> None:
         """Evaluate all rhythms and start their timers."""
-        self.who.async_start()
         for rid in list(self.config["rhythms"]):
             self.refresh(rid)
 
