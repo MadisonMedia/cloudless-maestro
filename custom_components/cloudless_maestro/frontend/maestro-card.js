@@ -1,5 +1,6 @@
 // Cloudless Maestro card: clock, current and next phase, the day as a strand with weather and events.
-import {
+// The shared file carries the same version as this one, so a browser never mixes old and new.
+const {
   PALETTE_KEYS,
   PALETTE_LABELS,
   PANEL_PATH,
@@ -11,7 +12,7 @@ import {
   minutesToHM,
   parseHM,
   phaseColors,
-} from "./maestro-shared.js";
+} = await import(`./maestro-shared.js${new URL(import.meta.url).search}`);
 
 const CARD_TYPE = "cloudless-maestro-card";
 const EDITOR_TYPE = "cloudless-maestro-card-editor";
@@ -655,6 +656,9 @@ class MaestroCard extends HTMLElement {
     clearTimeout(this._toastTimer);
     clearTimeout(this._barTimer);
     clearTimeout(this._pressTimer);
+    clearTimeout(this._retry);
+    this._failed = null;
+    this._listenReady();
     this._unsubscribe();
     this._stopWeather();
     this._closeOverlay(true);
@@ -679,13 +683,35 @@ class MaestroCard extends HTMLElement {
     this._subKey = null;
   }
 
-  _resubscribe() {
+  /** Connected again, for example after a restart of Home Assistant: the old subscription is gone. */
+  _onReady() {
+    this._unsub = null;
+    this._subKey = null;
+    this._subPending = false;
+    this._failed = null;
+    clearTimeout(this._retry);
+    this._resubscribe(true);
+  }
+
+  _listenReady() {
+    const connection = this._hass && this.isConnected ? this._hass.connection : null;
+    if (this._readyOn === connection) return;
+    this._readyFn = this._readyFn || (() => this._onReady());
+    this._readyOn?.removeEventListener?.("ready", this._readyFn);
+    this._readyOn = connection;
+    connection?.addEventListener?.("ready", this._readyFn);
+  }
+
+  _resubscribe(quiet = false) {
     if (!this._hass || !this.isConnected) return;
+    this._listenReady();
     const rhythm = this._cfg.rhythm;
     if (this._subKey === rhythm && this._unsub) return;
     this._unsubscribe();
-    this._snap = null;
-    this._error = null;
+    if (!quiet) {
+      this._snap = null;
+      this._error = null;
+    }
     if (!rhythm) return;
     this._subKey = rhythm;
     this._subPending = true;
@@ -697,14 +723,23 @@ class MaestroCard extends HTMLElement {
         if (this._overlay) this._overlay.render();
       },
       { type: "cloudless_maestro/subscribe", rhythm_id: rhythm },
+      // After a lost connection the card subscribes again itself (see _onReady), so it notices when that fails.
+      { resubscribe: false },
     );
     this._unsub = p;
     p.then(() => {
-      this._subPending = false;
+      if (this._unsub === p) this._subPending = false;
     }).catch((err) => {
+      if (this._unsub !== p) return;
       this._subPending = false;
       this._unsub = null;
       this._failed = rhythm;
+      // Maestro may still be starting: try again now and then.
+      clearTimeout(this._retry);
+      this._retry = setTimeout(() => {
+        this._failed = null;
+        if (this.isConnected && !this._unsub && !this._subPending) this._resubscribe(true);
+      }, 10000);
       this._error = err && (err.code === "not_found" ? "notFound" : err.message || String(err));
       this._render();
     });
@@ -1890,9 +1925,9 @@ class MaestroCard extends HTMLElement {
     if (it.s > now) {
       const direct = cur && items[curIdx + 1] && items[curIdx + 1].key === it.key;
       if (direct && it.editable && !this._snap.override) {
-        const old = fmtHM(it.s);
-        if (await this._act({ action: "shift", date: it.date, entry: it.entry, start: fmtHM(now) })) {
-          this._showToast(tr(l, "startsNow", { p: escapeHtml(ph.name) }), () => this._act({ action: "shift", date: it.date, entry: it.entry, start: old }));
+        const start = new Date(Math.floor(now.getTime() / MIN) * MIN).toISOString();
+        if (await this._act({ action: "shift", date: it.date, entry: it.entry, start })) {
+          this._showToast(tr(l, "startsNow", { p: escapeHtml(ph.name) }), () => this._act({ action: "undo_shift" }));
         }
         return;
       }
@@ -2071,28 +2106,19 @@ class MaestroCard extends HTMLElement {
 
   async _applyShift(it, newS, newE, following) {
     const l = this._lang;
-    const calls = [];
-    const undo = [];
-    const main = { action: "shift", date: it.date, entry: it.entry };
-    const back = { action: "shift", date: it.date, entry: it.entry, start: fmtHM(it.s), end: fmtHM(it.e) };
-    if (newS) main.start = fmtHM(newS);
-    if (newE) main.end = fmtHM(newE);
-    if (following) main.following = true;
-    calls.push(main);
-    undo.push(following ? { ...back, following: true } : back);
-    if (!following) {
+    // Full moments, so that a shift may cross midnight. Neighbours that touch the phase move along.
+    const data = { action: "shift", date: it.date, entry: it.entry };
+    if (newS) data.start = newS.toISOString();
+    if (newE) data.end = newE.toISOString();
+    if (following) data.following = true;
+    else {
       const { prev, next } = this._neighbours(it);
-      if (newS && prev && newS.getTime() !== it.s.getTime()) {
-        calls.push({ action: "shift", date: prev.date, entry: prev.entry, end: fmtHM(newS) });
-        undo.push({ action: "shift", date: prev.date, entry: prev.entry, end: fmtHM(prev.e) });
-      }
-      if (newE && next && newE.getTime() !== it.e.getTime()) {
-        calls.push({ action: "shift", date: next.date, entry: next.entry, start: fmtHM(newE) });
-        undo.push({ action: "shift", date: next.date, entry: next.entry, start: fmtHM(next.s) });
-      }
+      const also = [];
+      if (newS && prev && newS.getTime() !== it.s.getTime()) also.push({ date: prev.date, entry: prev.entry, end: data.start });
+      if (newE && next && newE.getTime() !== it.e.getTime()) also.push({ date: next.date, entry: next.entry, start: data.end });
+      if (also.length) data.also = also;
     }
-    let ok = true;
-    for (const c of calls) ok = (await this._act(c)) && ok;
+    const ok = await this._act(data);
     this._sel = null;
     this._render();
     if (!ok) return;
@@ -2102,9 +2128,7 @@ class MaestroCard extends HTMLElement {
     if (newS && newE) text = tr(l, "movedAll", { p: escapeHtml(ph.name), d: dayTxt, a: fmtHM(newS), b: fmtHM(newE) });
     else if (newE) text = tr(l, "movedEnd", { p: escapeHtml(ph.name), d: dayTxt, t: fmtHM(newE) });
     else text = tr(l, "movedStart", { p: escapeHtml(ph.name), d: dayTxt, t: fmtHM(newS) });
-    this._showToast(text, async () => {
-      for (const c of undo) await this._act(c);
-    });
+    this._showToast(text, () => this._act({ action: "undo_shift" }));
   }
 
   // --- overlays (phase switch, shift dialog) ----------------------------------------------------
@@ -2447,11 +2471,13 @@ class MaestroCardEditor extends HTMLElement {
 
 // ---------------------------------------------------------------------------------------------
 
-if (!customElements.get(OVERLAY_TYPE)) customElements.define(OVERLAY_TYPE, MaestroOverlay);
-if (!customElements.get(EDITOR_TYPE)) customElements.define(EDITOR_TYPE, MaestroCardEditor);
-if (!customElements.get(CARD_TYPE)) {
-  customElements.define(CARD_TYPE, MaestroCard);
-  window.customCards = window.customCards || [];
+const define = () => {
+  if (!customElements.get(OVERLAY_TYPE)) customElements.define(OVERLAY_TYPE, MaestroOverlay);
+  if (!customElements.get(EDITOR_TYPE)) customElements.define(EDITOR_TYPE, MaestroCardEditor);
+  if (!customElements.get(CARD_TYPE)) customElements.define(CARD_TYPE, MaestroCard);
+};
+window.customCards = window.customCards || [];
+if (!window.customCards.some((c) => c.type === CARD_TYPE)) {
   window.customCards.push({
     type: CARD_TYPE,
     name: "Cloudless Maestro",
@@ -2459,4 +2485,10 @@ if (!customElements.get(CARD_TYPE)) {
     preview: true,
     documentationURL: "https://github.com/MadisonMedia/cloudless-maestro",
   });
+}
+// Home Assistant replaces the element registry while it starts: define the card only after that.
+if (!document.querySelector("home-assistant")) define();
+else {
+  const whenReady = () => (window.customElements.get("home-assistant") ? define() : setTimeout(whenReady, 50));
+  whenReady();
 }

@@ -5,12 +5,13 @@ from __future__ import annotations
 from collections.abc import Callable
 import copy
 from datetime import date, datetime, timedelta
-import logging
+import hashlib
+import json
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import ConfigEntryError, HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.event import async_track_point_in_time
 from homeassistant.helpers.storage import Store
@@ -31,14 +32,12 @@ from .const import (
 from .defaults import default_config
 from .model import hm, prune_days, validate_config
 
-_LOGGER = logging.getLogger(__name__)
-
 EntityFactory = Callable[[str], list[Any]]
 
 
 def _iso(value: Any) -> Any:
     if isinstance(value, datetime):
-        return value.isoformat()
+        return dt_util.as_local(value).isoformat()
     if isinstance(value, date):
         return value.isoformat()
     if isinstance(value, dict):
@@ -59,6 +58,7 @@ class Maestro:
         self.config: dict[str, Any] = {"phases": {}, "rhythms": {}, "settings": {}}
         self.runtime: dict[str, dict[str, Any]] = {}
         self._restored: dict[str, dict[str, Any]] = {}
+        self._shifted: dict[str, dict[str, dict[str, Any] | None]] = {}
         self.evaluations: dict[str, engine.Evaluation] = {}
         self._listeners: dict[str, list[CALLBACK_TYPE]] = {}
         self._timers: dict[str, CALLBACK_TYPE] = {}
@@ -69,7 +69,10 @@ class Maestro:
     # Loading and saving
 
     async def async_load(self) -> None:
-        """Load the stored configuration, or start with the example one."""
+        """Load the stored configuration, or start with the example one.
+
+        A file that does not pass the check is left as it is: starting with the example would overwrite it.
+        """
         data = await self.store.async_load()
         if not data:
             self.config = validate_config(default_config(self.hass.config.language))
@@ -79,8 +82,12 @@ class Maestro:
         try:
             self.config = validate_config({k: data.get(k) for k in ("phases", "rhythms", "settings") if k in data})
         except vol.Invalid as err:
-            _LOGGER.error("Stored configuration is invalid (%s), starting with the example configuration", err)
-            self.config = validate_config(default_config(self.hass.config.language))
+            raise ConfigEntryError(
+                f"The stored configuration is invalid: {err}",
+                translation_domain=DOMAIN,
+                translation_key="invalid_storage",
+                translation_placeholders={"error": str(err), "file": f".storage/{STORAGE_KEY}"},
+            ) from err
         self.runtime = data.get("runtime", {}) or {}
 
     def _save(self) -> None:
@@ -309,6 +316,18 @@ class Maestro:
             return now + timedelta(minutes=phase["duration"])
         return None
 
+    def _next_planned(self, rid: str) -> datetime | None:
+        """When the plan's next phase begins, for a phase set by hand."""
+        # Worked out anew: the last evaluation may be from the beginning of a wait.
+        evaluation = self.evaluate(rid)
+        waiting = evaluation.waiting
+        if waiting is None:
+            return (evaluation.plan_now or evaluation.current).get("end")
+        # The phase after the waiting one is due already, so the one after that counts.
+        index = next(i for i, seg in enumerate(evaluation.timeline) if seg is waiting)
+        due = evaluation.timeline[index + 1]
+        return due.end if due.start <= evaluation.now else due.start
+
     @callback
     def start_phase(
         self,
@@ -321,11 +340,10 @@ class Maestro:
     ) -> None:
         """Lay a phase over the plan."""
         definition = self._check_phase(rid, phase)
-        now = dt_util.now().replace(second=0, microsecond=0)
+        now = dt_util.utcnow().replace(second=0, microsecond=0)
         if kind == SOURCE_MANUAL and duration is None and until is None and not open_end:
             # By hand without an end: until the plan's next phase.
-            evaluation = self.current(rid)
-            end = (evaluation.plan_now or evaluation.current).get("end")
+            end = self._next_planned(rid)
         else:
             end = self._end_from(now, definition, duration, until, open_end)
         self._runtime(rid)["override"] = {
@@ -347,7 +365,7 @@ class Maestro:
         if not override:
             raise HomeAssistantError("No phase lies over the plan")
         definition = self.config["phases"].get(override["phase"], {})
-        now = dt_util.now().replace(second=0, microsecond=0)
+        now = dt_util.utcnow().replace(second=0, microsecond=0)
         if duration is not None:
             end: datetime | None = datetime.fromisoformat(override["start"]) + timedelta(minutes=duration)
             if end is not None and end <= now:
@@ -409,6 +427,7 @@ class Maestro:
         changed, early = self._adjustments(rid, self.current(rid), now)
         days = self.rhythm(rid).get("days", {})
         runtime = self._runtime(rid)
+        self._shifted.pop(rid, None)
         # Kept in memory for "undo" in the card.
         self._restored[rid] = {
             "entries": {day: copy.deepcopy(days[day]["entries"]) for day in changed},
@@ -441,7 +460,7 @@ class Maestro:
     def confirm(self, rid: str) -> None:
         """Confirm the phase that waits for it (or end a running one that needs a confirmation)."""
         evaluation = self.current(rid)
-        now = dt_util.now().replace(second=0, microsecond=0)
+        now = dt_util.utcnow().replace(second=0, microsecond=0)
         target = evaluation.waiting
         if target is None:
             for seg in evaluation.timeline:
@@ -468,7 +487,7 @@ class Maestro:
         if not phase.get("snooze"):
             raise HomeAssistantError("This phase cannot be snoozed")
         minutes = minutes or phase.get("snooze_minutes", 9)
-        until = dt_util.now().replace(second=0, microsecond=0) + timedelta(minutes=minutes)
+        until = dt_util.utcnow().replace(second=0, microsecond=0) + timedelta(minutes=minutes)
         self._runtime(rid)["snoozed"][target.key] = until.isoformat()
         self._save()
         self.refresh(rid)
@@ -490,8 +509,29 @@ class Maestro:
         return rhythm.setdefault("days", {}).setdefault(day.isoformat(), {"routine": None, "entries": {}})
 
     @staticmethod
-    def _hm_of(moment: datetime) -> str:
-        return dt_util.as_local(moment).strftime("%H:%M")
+    def _set_time(changes: dict[str, Any], key: str, day: date, moment: datetime) -> None:
+        """Keep a changed time with the day it lies on, so that it may cross midnight."""
+        local = dt_util.as_local(moment)
+        offset = (local.date() - day).days
+        if not -1 <= offset <= 2:
+            raise HomeAssistantError("An entry can only be shifted by about a day")
+        changes[key] = local.strftime("%H:%M")
+        changes[f"{key}_day"] = offset
+
+    @staticmethod
+    def _shift_moment(value: datetime | str | None, day: date, after: datetime | None = None) -> datetime | None:
+        """Accept a moment, or HH:MM on the entry's date (for an end: the first one after the start)."""
+        if value is None or isinstance(value, datetime):
+            return value
+        try:
+            text = hm(value)
+        except vol.Invalid as err:
+            raise HomeAssistantError(str(err)) from err
+        tz = dt_util.get_default_time_zone()
+        moment = engine.at(day, text, tz)
+        if after is not None and moment <= after:
+            moment = engine.at(day + timedelta(days=1), text, tz)
+        return moment
 
     @callback
     def shift(
@@ -499,57 +539,115 @@ class Maestro:
         rid: str,
         day: date,
         entry: str,
-        start: str | None = None,
-        end: str | None = None,
+        start: datetime | str | None = None,
+        end: datetime | str | None = None,
         following: bool = False,
+        also: list[dict[str, Any]] | None = None,
     ) -> None:
-        """Change the start or end of an entry on one date."""
+        """Change the start or end of an entry on one date, with the later entries or the given neighbours.
+
+        `also` holds the neighbours as {date, entry, start, end}. All changes are made together or not at all.
+        """
+        days = self.rhythm(rid).setdefault("days", {})
+        before = copy.deepcopy(days)
+        dates = {day, *(item["date"] for item in also or [])}
+        important = self._important(rid, dates)
+        try:
+            self._shift(rid, day, entry, start, end, following)
+            for item in also or []:
+                other = item["date"]
+                if not any(s.entry == item["entry"] for s in self._day_items(rid, other)):
+                    continue
+                changes = self._day(rid, other)["entries"].setdefault(item["entry"], {})
+                for key in ("start", "end"):
+                    if item.get(key) is not None:
+                        self._set_time(changes, key, other, item[key])
+            if lost := important.keys() - self._important(rid, dates).keys():
+                name = important[lost.pop()]
+                german = self.hass.config.language.lower().startswith("de")
+                raise HomeAssistantError(f"{name} würde dadurch entfallen" if german else f"{name} would be left out")
+        except HomeAssistantError:
+            self.rhythm(rid)["days"] = before
+            raise
+        touched = {k for k in {*before, *days} if before.get(k) != days.get(k)}
+        self._shifted[rid] = {k: before.get(k) for k in touched}
+        self._after_day_change(rid)
+
+    def _important(self, rid: str, dates: set[date]) -> dict[str | None, str]:
+        """Names of the important entries on some dates, such as the alarm."""
+        phases = self.config["phases"]
+        return {
+            seg.key: phases[seg.phase]["name"]
+            for day in dates
+            for seg in self._day_items(rid, day)
+            if phases.get(seg.phase, {}).get("important")
+        }
+
+    def _shift(
+        self,
+        rid: str,
+        day: date,
+        entry: str,
+        start: datetime | str | None,
+        end: datetime | str | None,
+        following: bool,
+    ) -> None:
         items = self._day_items(rid, day)
         item = next((s for s in items if s.entry == entry), None)
         if item is None:
             raise HomeAssistantError(f"No entry {entry} on {day}")
+        new_start = self._shift_moment(start, day)
+        new_end = self._shift_moment(end, day, new_start or item.start)
         changes = self._day(rid, day)["entries"].setdefault(entry, {})
-        tz = dt_util.get_default_time_zone()
+        if new_start is not None:
+            self._set_time(changes, "start", day, new_start)
+        if new_end is not None:
+            self._set_time(changes, "end", day, new_end)
+        if not any(s.entry == entry for s in self._day_items(rid, day)):
+            raise HomeAssistantError("The end has to be after the start")
         delta = timedelta(0)
-        if start is not None:
-            new_start = engine.at(day, hm(start), tz)
+        if new_end is not None and item.end is not None:
+            delta = new_end - item.end
+        elif new_start is not None:
             delta = new_start - item.start
-            changes["start"] = hm(start)
-        if end is not None:
-            old_end = item.end
-            new_end = engine.at(day, hm(end), tz)
-            if new_end <= (engine.at(day, changes.get("start", self._hm_of(item.start)), tz)):
-                new_end += timedelta(days=1)
-            if old_end is not None:
-                delta = new_end - old_end
-            changes["end"] = hm(end)
-        if following and delta:
-            reference = item.end or item.start
-            for other in items:
-                if other.entry == entry or other.start < reference:
-                    continue
-                other_changes = self._day(rid, day)["entries"].setdefault(other.entry, {})
-                other_changes["start"] = self._hm_of(other.start + delta)
-                if other.end is not None:
-                    other_changes["end"] = self._hm_of(other.end + delta)
+        if not following or not delta:
+            return
+        reference = item.end or item.start
+        for other in items:
+            if other.entry is None or other.entry == entry or other.start < reference:
+                continue
+            other_changes = self._day(rid, day)["entries"].setdefault(other.entry, {})
+            self._set_time(other_changes, "start", day, other.start + delta)
+            if other.end is not None:
+                self._set_time(other_changes, "end", day, other.end + delta)
+
+    @callback
+    def undo_shift(self, rid: str) -> None:
+        """Take back the last shift."""
+        undo = self._shifted.pop(rid, None)
+        if undo is None:
+            raise HomeAssistantError("Nothing to undo")
+        days = self.rhythm(rid).setdefault("days", {})
+        for day, content in undo.items():
+            if content is None:
+                days.pop(day, None)
+            else:
+                days[day] = content
         self._after_day_change(rid)
 
     @callback
     def move(self, rid: str, day: date, entry: str, delta: int) -> None:
         """Move an entry on one date, keeping its length."""
-        items = self._day_items(rid, day)
-        item = next((s for s in items if s.entry == entry), None)
+        item = next((s for s in self._day_items(rid, day) if s.entry == entry), None)
         if item is None:
             raise HomeAssistantError(f"No entry {entry} on {day}")
-        changes = self._day(rid, day)["entries"].setdefault(entry, {})
-        changes["start"] = self._hm_of(item.start + timedelta(minutes=delta))
-        if item.end is not None:
-            changes["end"] = self._hm_of(item.end + timedelta(minutes=delta))
-        self._after_day_change(rid)
+        by = timedelta(minutes=delta)
+        self.shift(rid, day, entry, item.start + by, item.end + by if item.end is not None else None)
 
     @callback
     def reset_day(self, rid: str, day: date) -> None:
         """Drop all changes of a date."""
+        self._shifted.pop(rid, None)
         self.rhythm(rid).get("days", {}).pop(day.isoformat(), None)
         self._after_day_change(rid)
 
@@ -559,6 +657,7 @@ class Maestro:
         rhythm = self.rhythm(rid)
         if routine is not None and routine not in rhythm["routines"]:
             raise HomeAssistantError(f"Unknown routine {routine}")
+        self._shifted.pop(rid, None)
         self._day(rid, day)["routine"] = routine
         self._after_day_change(rid)
 
@@ -574,7 +673,14 @@ class Maestro:
         """Return a copy of the configuration with the sidebar setting."""
         config = copy.deepcopy(self.config)
         config["settings"] = {"sidebar": bool(self.entry.options.get("sidebar", False))}
+        config["revision"] = self.revision
         return config
+
+    @property
+    def revision(self) -> str:
+        """Return a fingerprint of the configuration, to notice changes made elsewhere in the meantime."""
+        data = {k: self.config[k] for k in ("phases", "rhythms")}
+        return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()[:16]
 
     async def async_set_config(self, data: dict[str, Any]) -> None:
         """Replace the configuration from the Maestro page."""
@@ -583,6 +689,7 @@ class Maestro:
         old_rhythms = set(self.config["rhythms"])
         new_rhythms = set(config["rhythms"])
         self.config = {**config, "settings": {}}
+        self._shifted.clear()
         for rid in old_rhythms - new_rhythms:
             await self._async_remove_rhythm(rid)
         for rid in new_rhythms:

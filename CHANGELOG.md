@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.2.0b1
+
+A new start: Maestro is built anew around phases. **Settings of 0.1 are not taken over, and Maestro no longer switches devices itself.** If you need the light rules, the wake-up fade or timed device actions, stay on 0.1.0b4. Restart Home Assistant after updating, reload the browser or app once, and replace the old card on your dashboards.
+
+### Added
+
+- **Phases with a base phase.** Name, icon, color and a fixed key. The base phase fills every gap. Phases can be copied from another rhythm or kept in sync with it.
+- **Routines** with start and end for each phase, as a time or following the sun, and changes for single dates in a calendar.
+- **Phases on the spot,** such as Party or Shower: for a duration, until a time or open-ended, while the plan goes on underneath. Important phases, such as the alarm, end them.
+- **Confirm and snooze.** A phase can wait at its end until someone confirms.
+- **A new card** with clock, current and next phase and the day as a strand, with weather, rain and calendar events. Shift phases by dragging, start them by holding. Four color styles and many options in the editor.
+- **A new setup page** for phases, routines, week plan and calendar, in the sidebar only if you like.
+- The actions `start_phase`, `resume_plan`, `confirm` and `snooze`, and the event `cloudless_maestro_phase_changed`.
+
+### Changed
+
+- All rhythms are kept in one entry. If you had several, the others show an error. Delete them only once you no longer want to go back to 0.1.0b4, because their settings for 0.1 go with them. Until then the way back stays open.
+- The device of 0.1 stays with unavailable entities and can be deleted. The page is in the sidebar only if you turn it on in the options.
+- Requires Home Assistant 2026.11 or newer.
+
+### Removed
+
+- Light rules, the wake-up fade, timed device actions, calendars that choose a day model, export and import, the diagnostics tab, and the entities, device triggers, conditions, actions and the event of 0.1.
+
 ## 0.1.0b4
 
 Restart Home Assistant after updating, then reload the browser or app once.

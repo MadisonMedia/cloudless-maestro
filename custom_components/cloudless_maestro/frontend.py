@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 from pathlib import Path
 
 from homeassistant.components import frontend, panel_custom
 from homeassistant.components.http import StaticPathConfig
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.start import async_at_started
 
 from .const import DOMAIN, PANEL_COMPONENT, PANEL_URL, URL_STATIC
+
+_LOGGER = logging.getLogger(__name__)
 
 FILES = Path(__file__).parent / "frontend"
 CARD_FILE = "maestro-card.js"
@@ -34,9 +38,44 @@ async def _async_static(hass: HomeAssistant) -> str:
 
 
 async def async_register_card(hass: HomeAssistant) -> None:
-    """Load the card on every dashboard."""
-    version = await _async_static(hass)
-    frontend.add_extra_js_url(hass, f"{URL_STATIC}/{CARD_FILE}?v={version}")
+    """Load the card on every dashboard.
+
+    The dashboard resource makes sure it is ready before a dashboard renders, also in companion apps. It replaces
+    the one of earlier versions, which would otherwise keep loading an old card.
+    """
+    url = f"{URL_STATIC}/{CARD_FILE}?v={await _async_static(hass)}"
+    frontend.add_extra_js_url(hass, url)
+
+    @callback
+    def _register(_hass: HomeAssistant) -> None:
+        hass.async_create_task(async_register_resource(hass, url))
+
+    async_at_started(hass, _register)
+
+
+async def async_register_resource(hass: HomeAssistant, url: str) -> None:
+    """Add or update the card in the dashboard resources, for dashboards in storage mode."""
+    try:
+        from homeassistant.components.lovelace.const import LOVELACE_DATA, MODE_STORAGE
+    except ImportError:
+        return
+    data = hass.data.get(LOVELACE_DATA)
+    if data is None or data.resource_mode != MODE_STORAGE:
+        return
+    resources = data.resources
+    try:
+        if not getattr(resources, "loaded", True):
+            await resources.async_load()
+            resources.loaded = True
+        base = url.split("?", 1)[0]
+        for item in resources.async_items():
+            if str(item.get("url", "")).split("?", 1)[0] == base:
+                if item["url"] != url:
+                    await resources.async_update_item(item["id"], {"res_type": "module", "url": url})
+                return
+        await resources.async_create_item({"res_type": "module", "url": url})
+    except Exception:
+        _LOGGER.warning("Could not add the Maestro card to the dashboard resources", exc_info=True)
 
 
 async def async_register_panel(hass: HomeAssistant, sidebar: bool) -> None:

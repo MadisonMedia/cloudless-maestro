@@ -1,10 +1,13 @@
-"""Which phase applies when. Pure calculation: no Home Assistant state, the sun comes in as a function."""
+"""Which phase applies when. Pure calculation: no Home Assistant state, the sun comes in as a function.
+
+All moments are kept in UTC: comparing two local times of the same zone goes wrong in the doubled hour of autumn.
+"""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime, timedelta, tzinfo
+from datetime import UTC, date, datetime, timedelta, tzinfo
 from typing import Any
 
 from .const import (
@@ -72,7 +75,7 @@ class Evaluation:
 def at(day: date, text: str, tz: tzinfo) -> datetime:
     """Return the moment of a time of day (HH:MM) on a date."""
     h, m = text.split(":")
-    return datetime(day.year, day.month, day.day, int(h), int(m), tzinfo=tz)
+    return datetime(day.year, day.month, day.day, int(h), int(m), tzinfo=tz).astimezone(UTC)
 
 
 def resolve(spec: dict[str, Any], day: date, tz: tzinfo, sun: SunFn) -> tuple[datetime | None, bool]:
@@ -85,7 +88,7 @@ def resolve(spec: dict[str, Any], day: date, tz: tzinfo, sun: SunFn) -> tuple[da
         if event is None:
             fallback = spec.get("earliest") or spec.get("latest")
             return (at(day, fallback, tz) if fallback else None), True
-        moment = (event.astimezone(tz) + timedelta(minutes=spec.get("offset") or 0)).replace(second=0, microsecond=0)
+        moment = (event.astimezone(UTC) + timedelta(minutes=spec.get("offset") or 0)).replace(second=0, microsecond=0)
         if spec.get("earliest"):
             moment = max(moment, at(day, spec["earliest"], tz))
         if spec.get("latest"):
@@ -100,6 +103,35 @@ def routine_of(rhythm: dict[str, Any], day: date) -> str | None:
     return changes.get("routine") or rhythm["week"][day.weekday()]
 
 
+def _times(
+    entry: dict[str, Any], change: dict[str, Any], day: date, tz: tzinfo, sun: SunFn
+) -> tuple[datetime | None, datetime | None, bool, bool]:
+    """Return start and end of an entry on a date, and whether they follow the sun.
+
+    A changed time may carry the day it lies on, counted from the entry's date (`start_day`, `end_day`). Without it,
+    an end before the start lies on the following day.
+    """
+    exact = "start_day" in change or "end_day" in change
+    planned_start, sun_start = resolve(entry["start"], day, tz, sun)
+    start = planned_start
+    if "start" in change:
+        start, sun_start = at(day + timedelta(days=change.get("start_day", 0)), change["start"], tz), False
+    if start is None:
+        return None, None, False, False
+    if "end" in change:
+        end: datetime | None = at(day + timedelta(days=change.get("end_day", 0)), change["end"], tz)
+        sun_end = False
+        if "end_day" not in change and end is not None and end <= start:
+            end = at(day + timedelta(days=1), change["end"], tz)
+        return start, end, sun_start, sun_end
+    spec = entry.get("end") or {"type": "next"}
+    end, sun_end = resolve(spec, day, tz, sun)
+    reference = planned_start if exact and planned_start is not None else start
+    if end is not None and end <= reference:
+        end, sun_end = resolve(spec, day + timedelta(days=1), tz, sun)
+    return start, end, sun_start, sun_end
+
+
 def plan_day(rhythm: dict[str, Any], day: date, tz: tzinfo, sun: SunFn) -> list[Segment]:
     """Return a date's entries with their moments. Entries that end with the next one have no end yet."""
     routine_id = routine_of(rhythm, day)
@@ -112,18 +144,10 @@ def plan_day(rhythm: dict[str, Any], day: date, tz: tzinfo, sun: SunFn) -> list[
         change = changes.get(entry["id"], {})
         if change.get("removed"):
             continue
-        if "start" in change:
-            start, sun_start = at(day, change["start"], tz), False
-        else:
-            start, sun_start = resolve(entry["start"], day, tz, sun)
-        if start is None:
+        start, end, sun_start, sun_end = _times(entry, change, day, tz, sun)
+        if start is None or (end is not None and end <= start):
+            # No sun on that date, or a shifted neighbour left no room for this entry.
             continue
-        if "end" in change:
-            end, sun_end = at(day, change["end"], tz), False
-        else:
-            end, sun_end = resolve(entry.get("end") or {"type": "next"}, day, tz, sun)
-        if end is not None and end <= start:
-            end += timedelta(days=1)
         segments.append(
             Segment(
                 phase=entry["phase"],
@@ -194,7 +218,7 @@ def raw_timeline(
         if item.end is None:
             later = next((o.start for o in items[i + 1 :] if o.start > item.start), None)
             item.end = later if later is not None else max(until, item.start + timedelta(minutes=1))
-    begin = datetime(first.year, first.month, first.day, tzinfo=tz)
+    begin = at(first, "00:00", tz)
     return fill(paint(items), rhythm["base"], begin, until)
 
 
@@ -214,6 +238,14 @@ def apply_confirmations(
             i += 1
             continue
         planned = seg.end
+        if any(other.key == key for other in segments[i + 1 :]):
+            # A shorter phase lies within this entry: it goes on afterwards and waits only at its very end.
+            if key in confirmed and datetime.fromisoformat(confirmed[key]) < planned:
+                until = max(datetime.fromisoformat(confirmed[key]), seg.start)
+                seg.end = until
+                segments[i + 1].start = until
+            i += 1
+            continue
         seg.planned_end = planned
         if key in confirmed:
             until = max(datetime.fromisoformat(confirmed[key]), seg.start)
@@ -249,6 +281,7 @@ def apply_confirmations(
             # Confirmed early: the next phase starts now.
             segments[i + 1].start = until
         i += 1
+    segments[:] = [s for s in segments if s.open_end or s.end is None or s.end > s.start]
     return waiting
 
 
@@ -277,10 +310,11 @@ def evaluate(
     sun: SunFn,
 ) -> Evaluation:
     """Work out what applies now, what comes next, and when that changes."""
+    now = now.astimezone(UTC)
     today = now.astimezone(tz).date()
     first = today - timedelta(days=1)
     last = today + timedelta(days=3)
-    until = datetime(last.year, last.month, last.day, tzinfo=tz)
+    until = at(last, "00:00", tz)
     segments = raw_timeline(rhythm, first, last, tz, sun, until)
     waiting = apply_confirmations(segments, phases, runtime, now)
 
@@ -375,7 +409,7 @@ def evaluate(
                 }
                 break
 
-    midnight = datetime(today.year, today.month, today.day, tzinfo=tz) + timedelta(days=1)
+    midnight = at(today + timedelta(days=1), "00:00", tz)
     candidates.append(midnight)
     future = [c for c in candidates if c > now]
     return Evaluation(
@@ -395,7 +429,7 @@ def day_plans(rhythm: dict[str, Any], start: date, days: int, tz: tzinfo, sun: S
     """Return the planned entries of a run of dates, for the calendar."""
     first = start - timedelta(days=1)
     last = start + timedelta(days=days + 1)
-    until = datetime(last.year, last.month, last.day, tzinfo=tz)
+    until = at(last, "00:00", tz)
     segments = raw_timeline(rhythm, first, last, tz, sun, until)
     out = []
     for offset in range(days):
@@ -405,8 +439,8 @@ def day_plans(rhythm: dict[str, Any], start: date, days: int, tz: tzinfo, sun: S
         items = [
             {
                 "phase": s.phase,
-                "start": s.start.isoformat(),
-                "end": s.end.isoformat() if s.end else None,
+                "start": s.start.astimezone(tz).isoformat(),
+                "end": s.end.astimezone(tz).isoformat() if s.end else None,
                 "entry": s.entry,
                 "changed": s.changed,
                 "sun_start": s.sun_start,

@@ -1,4 +1,4 @@
-// Sample data for the card harness: snapshots as the backend sends them (see "Entwurf – Umsetzung 0.2.md").
+// Sample data for the card harness: snapshots as the backend sends them.
 
 const DAY0 = "2026-12-14"; // a Monday
 const OFFSET = "+01:00";
@@ -73,7 +73,7 @@ function timeline(now, opts = {}) {
 }
 
 const common = (now) => ({
-  rhythm: { id: "matt", name: "Matt", icon: "mdi:account", kind: "person" },
+  rhythm: { id: "matt", name: "Alex", icon: "mdi:account", kind: "person" },
   now: iso(0, now),
   phases: PHASES,
   days: [

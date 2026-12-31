@@ -7,12 +7,13 @@ import json
 from typing import Any
 
 from homeassistant.components import websocket_api
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util import dt as dt_util
 import voluptuous as vol
 
-from .const import DOMAIN
+from .const import DOMAIN, SIGNAL_READY
 from .maestro import Maestro
 
 
@@ -66,6 +67,7 @@ def ws_subscribe(hass: HomeAssistant, connection: websocket_api.ActiveConnection
     if rid is None:
         return
     last = [""]
+    remove: list[CALLBACK_TYPE] = []
 
     @callback
     def send() -> None:
@@ -78,7 +80,27 @@ def ws_subscribe(hass: HomeAssistant, connection: websocket_api.ActiveConnection
         last[0] = fingerprint
         connection.send_message(websocket_api.event_message(msg["id"], snapshot))
 
-    connection.subscriptions[msg["id"]] = maestro.async_add_listener(rid, send)
+    @callback
+    def ready(current: Maestro) -> None:
+        """Follow the new instance after a reload."""
+        nonlocal maestro
+        maestro = current
+        while remove:
+            remove.pop()()
+        remove.append(maestro.async_add_listener(rid, send))
+        last[0] = ""
+        send()
+
+    remove.append(maestro.async_add_listener(rid, send))
+    unsub_ready = async_dispatcher_connect(hass, SIGNAL_READY, ready)
+
+    @callback
+    def unsubscribe() -> None:
+        unsub_ready()
+        while remove:
+            remove.pop()()
+
+    connection.subscriptions[msg["id"]] = unsubscribe
     connection.send_result(msg["id"])
     send()
 
@@ -104,7 +126,8 @@ ACTIONS = vol.Any(
         extra=vol.ALLOW_EXTRA,
     ),
     vol.Schema(
-        {vol.Required("action"): vol.In(("resume", "restore", "undo_restore", "confirm"))}, extra=vol.ALLOW_EXTRA
+        {vol.Required("action"): vol.In(("resume", "restore", "undo_restore", "undo_shift", "confirm"))},
+        extra=vol.ALLOW_EXTRA,
     ),
     vol.Schema(
         {
@@ -121,6 +144,16 @@ ACTIONS = vol.Any(
             vol.Optional("start"): str,
             vol.Optional("end"): str,
             vol.Optional("following", default=False): bool,
+            vol.Optional("also", default=list): [
+                vol.Schema(
+                    {
+                        vol.Required("date"): str,
+                        vol.Required("entry"): str,
+                        vol.Optional("start"): str,
+                        vol.Optional("end"): str,
+                    }
+                )
+            ],
         },
         extra=vol.ALLOW_EXTRA,
     ),
@@ -153,6 +186,11 @@ def _moment(text: str | None) -> datetime | None:
     return dt_util.as_local(moment)
 
 
+def _shift_time(text: str | None) -> datetime | str | None:
+    """A moment with its date, or HH:MM as it is."""
+    return text if not text or len(text) <= 5 else _moment(text)
+
+
 def _day(text: str) -> date:
     day = dt_util.parse_date(text)
     if day is None:
@@ -175,6 +213,7 @@ def _day(text: str) -> date:
         vol.Optional("start"): vol.Any(None, str),
         vol.Optional("end"): vol.Any(None, str),
         vol.Optional("following"): bool,
+        vol.Optional("also"): [dict],
         vol.Optional("delta"): int,
         vol.Optional("routine"): vol.Any(None, str),
     }
@@ -214,7 +253,25 @@ def ws_action(hass: HomeAssistant, connection: websocket_api.ActiveConnection, m
         elif action == "snooze":
             maestro.snooze(rid, data.get("minutes"))
         elif action == "shift":
-            maestro.shift(rid, _day(data["date"]), data["entry"], data.get("start"), data.get("end"), data["following"])
+            maestro.shift(
+                rid,
+                _day(data["date"]),
+                data["entry"],
+                _shift_time(data.get("start")),
+                _shift_time(data.get("end")),
+                data["following"],
+                [
+                    {
+                        "date": _day(item["date"]),
+                        "entry": item["entry"],
+                        "start": _moment(item.get("start")),
+                        "end": _moment(item.get("end")),
+                    }
+                    for item in data["also"]
+                ],
+            )
+        elif action == "undo_shift":
+            maestro.undo_shift(rid)
         elif action == "move":
             maestro.move(rid, _day(data["date"]), data["entry"], data["delta"])
         elif action == "reset_day":
@@ -241,13 +298,18 @@ def ws_config(hass: HomeAssistant, connection: websocket_api.ActiveConnection, m
     connection.send_result(msg["id"], maestro.export_config())
 
 
-@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/save", vol.Required("config"): dict})
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/save", vol.Required("config"): dict, vol.Optional("revision"): str}
+)
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_save(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    """Replace the whole configuration."""
+    """Replace the whole configuration, unless it was changed elsewhere since the page read it."""
     maestro = _maestro(hass, connection, msg)
     if maestro is None:
+        return
+    if "revision" in msg and msg["revision"] != maestro.revision:
+        connection.send_error(msg["id"], "conflict", "The settings were changed elsewhere in the meantime")
         return
     try:
         await maestro.async_set_config(msg["config"])

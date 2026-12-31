@@ -96,10 +96,15 @@ ROUTINE = vol.Schema(
     extra=vol.REMOVE_EXTRA,
 )
 
+# The day a changed time lies on, counted from the entry's date.
+_DAY_OFFSET = vol.All(vol.Coerce(int), vol.Range(min=-1, max=2))
+
 DAY_ENTRY = vol.Schema(
     {
         vol.Optional("start"): hm,
+        vol.Optional("start_day"): _DAY_OFFSET,
         vol.Optional("end"): hm,
+        vol.Optional("end_day"): _DAY_OFFSET,
         vol.Optional("removed"): bool,
     },
     extra=vol.REMOVE_EXTRA,
