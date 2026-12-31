@@ -20,7 +20,7 @@ from .maestro import Maestro
 @callback
 def async_register_websocket_commands(hass: HomeAssistant) -> None:
     """Register all commands."""
-    for command in (ws_rhythms, ws_subscribe, ws_action, ws_config, ws_save, ws_day_plans):
+    for command in (ws_rhythms, ws_subscribe, ws_action, ws_config, ws_save, ws_day_plans, ws_who):
         websocket_api.async_register_command(hass, command)
 
 
@@ -341,3 +341,22 @@ def ws_day_plans(hass: HomeAssistant, connection: websocket_api.ActiveConnection
         connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, "Invalid start date")
         return
     connection.send_result(msg["id"], maestro.day_plans(rid, start, msg["days"]))
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/who"})
+@websocket_api.require_admin
+@callback
+def ws_who(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Return the persons and rooms of Cloudless Who, for the Maestro page."""
+    maestro = _maestro(hass, connection, msg)
+    if maestro is None:
+        return
+    who = maestro.who
+    connection.send_result(
+        msg["id"],
+        {
+            "available": who.available,
+            "persons": who.persons(),
+            "rooms": [{"name": who.area_name(area), "person": person} for area, person in who.rooms().items()],
+        },
+    )

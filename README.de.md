@@ -17,6 +17,7 @@ Eine Home-Assistant-Integration, die weiß, welche Phase des Tages gerade gilt. 
 - **Rhythmen.** Ein Rhythmus ist ein eigener Plan für eine Person oder einen Raum, mit eigenen Phasen, Tagesabläufen, Wochenplan und Kalender. Mehrere laufen nebeneinander.
 - **Phasen.** Jede hat Name, Symbol und Farbe. Ihr Schlüssel bleibt beim Umbenennen gleich, damit Automationen weiterlaufen. Eine davon ist die Grundphase, zum Beispiel Nacht: Sie gilt immer, wenn sonst nichts läuft.
 - **Gemeinsame Phasen.** Übernimm eine Phase aus einem anderen Rhythmus als Kopie, oder synchronisiere sie, damit beide dieselben Einstellungen teilen.
+- **Räume, die einer Person folgen.** Mit Cloudless Who zeigt jeder Raum die Phase der Person, der er zugeordnet ist.
 - **Tagesabläufe.** Vorlagen für einen Tag, mit Beginn und Ende als Uhrzeit oder nach Sonnenauf- und -untergang, mit Versatz und *frühestens* und *spätestens*.
 - **Wochenplan und Kalender.** Ein Tagesablauf pro Wochentag und Änderungen für einzelne Tage.
 - **Phasen auf Zuruf.** Starte Party, Putzen oder Duschen aus der Karte, für eine Dauer, bis zu einer Uhrzeit oder offen. Der Plan läuft darunter weiter.
@@ -73,6 +74,8 @@ Jeder Rhythmus ist ein Gerät:
 | Phase | Schlüssel der aktuellen Phase. Attribute: Name, Farbe, Status (`running`, `waiting`, `snoozed`), Quelle (`plan`, `base`, `special`, `manual`), Beginn, Ende, nächste Phase und Tagesablauf |
 | Nächster Wechsel | Wann die nächste Phase beginnt |
 | Phase setzen | Eine Auswahl, die eine Phase bis zur nächsten geplanten setzt |
+
+Mit Cloudless Who gibt es außerdem einen Sensor für jeden Raum aus Who, etwa `sensor.bad_phase`: die Phase der Person, der der Raum zugeordnet ist, mit `person` und `rhythm` und denselben Attributen wie oben. Er ist unbekannt, solange der Raum keine Person hat oder die Person keinen Rhythmus. Die Person eines Rhythmus wählst du auf der Maestro-Seite über den Stift neben den Rhythmen.
 
 | Aktion | Zweck |
 | --- | --- |

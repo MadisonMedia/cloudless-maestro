@@ -17,6 +17,7 @@ A Home Assistant integration that knows which phase of the day it is. You set up
 - **Rhythms.** A rhythm is a plan of its own for a person or a room, with its own phases, routines, week plan and calendar. Several run side by side.
 - **Phases.** Each has a name, an icon and a color. Its key stays the same when you rename it, so automations keep working. One of them is the base phase, for example Night: it applies whenever nothing else does.
 - **Shared phases.** Take a phase from another rhythm as a copy, or keep it synced so that both share its settings.
+- **Rooms that follow a person.** With Cloudless Who, every room shows the phase of the person it is assigned to.
 - **Routines.** Templates for a day, with start and end as a time or following sunrise and sunset, with an offset and *earliest* and *latest*.
 - **Week plan and calendar.** A routine per weekday, and changes for single dates.
 - **Phases on the spot.** Start Party, Cleaning or Shower from the card, for a duration, until a time or open-ended. The plan goes on underneath.
@@ -73,6 +74,8 @@ Each rhythm is a device:
 | Phase | Key of the current phase. Attributes: name, color, status (`running`, `waiting`, `snoozed`), source (`plan`, `base`, `special`, `manual`), start, end, next phase and routine |
 | Next change | When the next phase begins |
 | Set phase | A select that sets a phase until the plan's next one |
+
+With Cloudless Who there is also a sensor for each of its rooms, such as `sensor.bathroom_phase`: the phase of the person the room is assigned to, with `person` and `rhythm` and the same attributes as above. It is unknown while the room has no person, or the person no rhythm. Choose the person of a rhythm on the Maestro page, with the pencil next to the rhythms.
 
 | Action | Purpose |
 | --- | --- |

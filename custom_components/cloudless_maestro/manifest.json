@@ -2,6 +2,7 @@
   "domain": "cloudless_maestro",
   "name": "Cloudless Maestro",
   "after_dependencies": [
+    "cloudless_who",
     "lovelace"
   ],
   "codeowners": [
@@ -20,5 +21,5 @@
   "issue_tracker": "https://github.com/MadisonMedia/cloudless-maestro/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "0.2.0b1"
+  "version": "0.2.0b2"
 }

@@ -46,5 +46,10 @@ STATUS_DONE = "done"
 
 ID_PATTERN = r"^[a-z0-9_]{1,40}$"
 
+# Listeners under this key hear about every rhythm; no rhythm can have it as its id.
+ANY_RHYTHM = "*"
+# The device that holds the sensors of the rooms; no rhythm can have it as its id.
+ROOMS_DEVICE = "rooms:who"
+
 # How long day changes and confirmations are kept after their date.
 KEEP_DAYS = 7

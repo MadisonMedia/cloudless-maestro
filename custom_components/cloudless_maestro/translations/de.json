@@ -29,6 +29,9 @@
       "phase": {
         "name": "Phase"
       },
+      "room_phase": {
+        "name": "Phase {area}"
+      },
       "next_change": {
         "name": "Nächster Wechsel"
       }

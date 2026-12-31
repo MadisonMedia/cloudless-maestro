@@ -34,7 +34,7 @@
   const panel = document.createElement("cloudless-maestro-panel");
   panel.narrow = q.get("narrow") === "1";
   document.body.appendChild(panel);
-  const hass = makeHass({ dark, language: q.get("lang") || "de" });
+  const hass = makeHass({ dark, language: q.get("lang") || "de", who: q.get("who") !== "0" });
   panel.hass = hass;
   window.panel = panel;
   window.hass = hass;
