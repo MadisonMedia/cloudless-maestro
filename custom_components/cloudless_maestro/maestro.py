@@ -30,6 +30,7 @@ from .const import (
     LOG_CONFIRM,
     LOG_DAY,
     LOG_END,
+    LOG_FOLDER,
     LOG_PHASE,
     LOG_SNOOZE,
     SOURCE_MANUAL,
@@ -38,7 +39,7 @@ from .const import (
     STORAGE_VERSION,
 )
 from .defaults import default_config
-from .log import MaestroLog
+from .log_file import LogFile
 from .model import hm, prune_days, validate_config
 from .who_link import WhoLink
 
@@ -73,7 +74,7 @@ class Maestro:
         self._listeners: dict[str, list[CALLBACK_TYPE]] = {}
         self._timers: dict[str, CALLBACK_TYPE] = {}
         self.who = WhoLink(hass)
-        self.log = MaestroLog(hass)
+        self.log = LogFile(hass, LOG_FOLDER)
         self._acting: dict[str, str] = {}
         self._factories: list[tuple[EntityFactory, Callable[[list[Any]], None]]] = []
         self._sun_cache: dict[tuple[str, date], datetime | None] = {}

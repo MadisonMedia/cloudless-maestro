@@ -11,7 +11,8 @@ from homeassistant.exceptions import HomeAssistantError
 import pytest
 
 from custom_components.cloudless_maestro.const import DOMAIN
-from custom_components.cloudless_maestro.log import TEXTS, MaestroLog
+from custom_components.cloudless_maestro.log import TEXTS
+from custom_components.cloudless_maestro.log_file import LogFile
 
 from .conftest import local
 from .test_init import _sun, _token  # noqa: F401
@@ -136,7 +137,7 @@ async def test_survives_restart_and_a_torn_line(hass: HomeAssistant, setup_maest
 
 
 async def test_disk_full_loses_nothing(hass: HomeAssistant, monkeypatch, caplog) -> None:
-    log = MaestroLog(hass)
+    log = LogFile(hass, f"{DOMAIN}.log")
     await log.async_load()
     write = log._append
 

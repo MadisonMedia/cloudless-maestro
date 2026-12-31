@@ -5,6 +5,7 @@ from __future__ import annotations
 DOMAIN = "cloudless_maestro"
 STORAGE_KEY = f"{DOMAIN}.data"
 STORAGE_VERSION = 1
+LOG_FOLDER = f"{DOMAIN}.log"
 
 PANEL_URL = "cloudless-maestro"
 PANEL_COMPONENT = "cloudless-maestro-panel"
