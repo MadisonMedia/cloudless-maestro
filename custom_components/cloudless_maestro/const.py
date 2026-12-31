@@ -10,6 +10,9 @@ PANEL_URL = "cloudless-maestro"
 PANEL_COMPONENT = "cloudless-maestro-panel"
 URL_STATIC = "/cloudless_maestro_static"
 
+# Sent when Maestro has been set up, so open cards follow the new instance.
+SIGNAL_READY = f"{DOMAIN}_ready"
+
 EVENT_PHASE_CHANGED = f"{DOMAIN}_phase_changed"
 
 CONF_SIDEBAR = "sidebar"

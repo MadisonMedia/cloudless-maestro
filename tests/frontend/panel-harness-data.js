@@ -26,7 +26,7 @@ export const CONFIG = {
   },
   rhythms: {
     matt: {
-      id: "matt", name: "Matt", icon: "mdi:account", kind: "person", base: "nacht",
+      id: "matt", name: "Alex", icon: "mdi:account", kind: "person", base: "nacht",
       phases: ["nacht", "wecker", "morgen", "mittag", "nachmittag", "abend", "schlafenszeit", "einschlafen", "party", "putzen", "duschen", "kochen"],
       routines: {
         werktag: {
@@ -143,7 +143,7 @@ export function makeHass({ dark = false, language = "de" } = {}) {
     language,
     locale: { language },
     themes: { darkMode: dark },
-    user: { is_admin: true, name: "Matt" },
+    user: { is_admin: true, name: "Alex" },
     states: { "sun.sun": { state: "below_horizon", attributes: { next_rising: at(8, 16), next_setting: at(16, 24) } } },
     calls: [],
     async callWS(msg) {

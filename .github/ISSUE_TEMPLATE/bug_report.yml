@@ -5,14 +5,14 @@ body:
     id: what
     attributes:
       label: What happened, and what did you expect?
-      description: For example which time of day applied when, and which one you expected.
+      description: For example which phase applied when, and which one you expected.
     validations:
       required: true
   - type: input
     id: maestro
     attributes:
       label: Maestro version
-      placeholder: 0.1.0b1
+      placeholder: 0.2.0b1
     validations:
       required: true
   - type: input
@@ -22,11 +22,6 @@ body:
       placeholder: 2026.11.0
     validations:
       required: true
-  - type: textarea
-    id: diagnostics
-    attributes:
-      label: Diagnostics
-      description: The list from the Diagnostics tab on the Maestro page helps a lot.
   - type: textarea
     id: logs
     attributes:

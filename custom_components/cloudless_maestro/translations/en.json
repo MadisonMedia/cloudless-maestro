@@ -40,6 +40,12 @@
     }
   },
   "exceptions": {
+    "surplus_entry": {
+      "message": "Maestro now keeps all rhythms in one entry, so this one from an earlier version is not used. Delete it once you no longer want to go back to 0.1: its settings for 0.1 go with it."
+    },
+    "invalid_storage": {
+      "message": "The stored rhythms cannot be read: {error}. Nothing was overwritten. Correct {file} or restore it from a backup, then reload Maestro."
+    },
     "not_loaded": {
       "message": "Maestro is not set up."
     },

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import copy
-from datetime import date, timedelta
+from datetime import UTC, date, timedelta
 from typing import Any
 
 import pytest
@@ -229,3 +229,86 @@ def test_dst_change() -> None:
     assert ev.current["phase"] == "morgen"
     assert ev.current["start"] == local(2026, 10, 26, 7, 0)
     assert ev.current["end"] - ev.current["start"] == timedelta(hours=4, minutes=30)
+
+
+def test_shifted_across_midnight(config) -> None:
+    """Changed times carry their day: an alarm started the evening before, falling asleep after midnight."""
+    rhythm = rhythm_of(config)
+    rhythm["days"]["2026-12-15"] = {"routine": None, "entries": {"e1": {"start": "23:50", "start_day": -1}}}
+    ev = run(config, local(2026, 12, 14, 23, 55), {"confirmed": {"2026-12-14:e6": local(2026, 12, 14, 23).isoformat()}})
+    assert ev.current["phase"] == "wecker"
+    assert ev.current["start"] == local(2026, 12, 14, 23, 50)
+    assert ev.current["end"] == local(2026, 12, 15, 7, 0)
+
+    changed = {"start": "00:10", "start_day": 1, "end": "00:40", "end_day": 1}
+    rhythm["days"] = {"2026-12-14": {"routine": None, "entries": {"e7": changed}}}
+    seg = next(s for s in run(config, local(2026, 12, 14, 20)).timeline if s.key == "2026-12-14:e7")
+    assert (seg.start, seg.end) == (local(2026, 12, 15, 0, 10), local(2026, 12, 15, 0, 40))
+
+
+def test_neighbour_without_room_is_skipped(config) -> None:
+    """Bedtime pushed past its own end is left out instead of running until the next day."""
+    rhythm = rhythm_of(config)
+    rhythm["days"]["2026-12-14"] = {
+        "routine": None,
+        "entries": {"e5": {"end": "23:10", "end_day": 0}, "e6": {"start": "23:10", "start_day": 0}},
+    }
+    ev = run(config, local(2026, 12, 14, 20))
+    assert not any(s.key == "2026-12-14:e6" for s in ev.timeline)
+    assert next(s for s in ev.timeline if s.key == "2026-12-14:e7").end == local(2026, 12, 14, 23, 30)
+
+
+def _with_shower_in_bedtime(config) -> None:
+    entries = rhythm_of(config)["routines"]["werktag"]["entries"]
+    bedtime = next(e for e in entries if e["id"] == "e6")
+    bedtime["start"], bedtime["end"] = {"type": "time", "time": "20:00"}, {"type": "time", "time": "23:00"}
+    entries.append(
+        {
+            "id": "e8",
+            "phase": "duschen",
+            "start": {"type": "time", "time": "21:00"},
+            "end": {"type": "time", "time": "21:20"},
+        }
+    )
+
+
+def test_confirmation_only_at_the_very_end(config) -> None:
+    """A short phase within one that needs a confirmation neither triggers the wait nor gets covered."""
+    _with_shower_in_bedtime(config)
+    assert run(config, local(2026, 12, 14, 21, 10)).current["phase"] == "duschen"
+    after = run(config, local(2026, 12, 14, 21, 30)).current
+    assert (after["phase"], after["status"]) == ("schlafenszeit", "running")
+    assert run(config, local(2026, 12, 14, 23, 5)).current["status"] == "waiting"
+    # Confirmed before the shower: the rest of bedtime falls away too.
+    runtime = {"confirmed": {"2026-12-14:e6": local(2026, 12, 14, 20, 30).isoformat()}, "snoozed": {}}
+    ev = run(config, local(2026, 12, 14, 21, 30), runtime)
+    assert ev.current["phase"] != "schlafenszeit"
+    assert all(a.end == b.start for a, b in zip(ev.timeline, ev.timeline[1:], strict=False))
+
+
+def test_doubled_hour_in_autumn(config) -> None:
+    """In the second 02:xx hour nothing is due in the past, and a phase started then runs its full time."""
+    rhythm = rhythm_of(config)
+    rhythm["routines"]["wochenende"]["entries"].append(
+        {
+            "id": "e9",
+            "phase": "party",
+            "start": {"type": "time", "time": "01:00"},
+            "end": {"type": "time", "time": "02:30"},
+        }
+    )
+    now = local(2026, 10, 25, 2, 10).replace(fold=1)
+    ev = run(config, now)
+    assert ev.next_change.timestamp() > now.timestamp()
+    start = now.astimezone(UTC)
+    runtime = {
+        "override": {
+            "phase": "duschen",
+            "kind": "special",
+            "start": start.isoformat(),
+            "end": (start + timedelta(minutes=20)).isoformat(),
+        }
+    }
+    ev = run(config, start + timedelta(minutes=5), runtime)
+    assert not ev.override_expired
+    assert ev.current["phase"] == "duschen"

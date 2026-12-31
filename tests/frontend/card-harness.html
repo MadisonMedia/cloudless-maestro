@@ -70,7 +70,8 @@
   const nowIso = data.isoOfMs(NOW);
   const ms = (x) => new RealDate(x).getTime();
   const push = () => subCb && subCb(clone(snap));
-  const atDate = (date, hm) => `${date}T${hm}:00+01:00`;
+  const atDate = (date, t) => (t.length > 5 ? data.isoOfMs(ms(t)) : `${date}T${t}:00+01:00`);
+  let beforeShift = null;
   function recompute() {
     const tl = snap.timeline.filter((x) => !x.base).sort((a, b) => ms(a.start) - ms(b.start));
     for (let i = 0; i < tl.length - 1; i++) if (ms(tl[i].end) > ms(tl[i + 1].start)) tl[i].end = tl[i + 1].start;
@@ -113,13 +114,18 @@
       snap.override = null;
       recompute();
     } else if (m.action === "shift") {
-      const x = snap.timeline.find((t) => t.entry === m.entry && t.date === m.date);
-      if (x) {
-        if (m.start) x.start = atDate(m.date, m.start);
-        if (m.end) x.end = atDate(m.date, m.end);
+      beforeShift = clone(snap);
+      for (const c of [m, ...(m.also || [])]) {
+        const x = snap.timeline.find((t) => t.entry === c.entry && t.date === c.date);
+        if (!x) continue;
+        if (c.start) x.start = atDate(c.date, c.start);
+        if (c.end) x.end = atDate(c.date, c.end);
         x.changed = true;
       }
       recompute();
+    } else if (m.action === "undo_shift") {
+      if (beforeShift) snap = beforeShift;
+      beforeShift = null;
     } else if (m.action === "restore") {
       snap = clone(base);
       snap.adjusted = false;
@@ -150,7 +156,7 @@
     },
     callWS(msg) {
       log("ws", msg);
-      if (msg.type === "cloudless_maestro/rhythms") return Promise.resolve([{ id: "matt", name: "Matt", icon: "mdi:account", kind: "person" }]);
+      if (msg.type === "cloudless_maestro/rhythms") return Promise.resolve([{ id: "matt", name: "Alex", icon: "mdi:account", kind: "person" }]);
       if (msg.type === "history/history_during_period") return Promise.resolve({ [msg.entity_ids[0]]: data.historyUntil(S.now) });
       if (msg.type === "cloudless_maestro/action") act(msg);
       return Promise.resolve({});

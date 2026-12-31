@@ -1,6 +1,7 @@
 // Maestro setup page: rhythms, phases, routines, week plan and calendar.
 
-import {
+// The shared file carries the same version as this one, so a browser never mixes old and new.
+const {
   COLOR_KEYS,
   COLOR_LABELS,
   escapeHtml,
@@ -11,7 +12,7 @@ import {
   parseHM,
   phaseColors,
   slugify,
-} from "./maestro-shared.js";
+} = await import(`./maestro-shared.js${new URL(import.meta.url).search}`);
 
 const STYLE = "himmel";
 const WS = "cloudless_maestro";
@@ -120,6 +121,7 @@ const T = {
     saving: "Speichert …",
     saved: "Gespeichert",
     saveError: "Speichern fehlgeschlagen: {msg}",
+    conflict: "Die Einstellungen wurden inzwischen woanders geändert. „Verwerfen“ lädt den neuen Stand, deine Änderungen hier gehen dabei verloren.",
     deleteRhythm: "Rhythmus löschen",
     deleteRhythmConfirm: "„{name}“ wirklich löschen? Seine Tagesabläufe und Tagesänderungen gehen verloren.",
     lastRhythm: "Der letzte Rhythmus kann nicht gelöscht werden.",
@@ -235,6 +237,7 @@ const T = {
     saving: "Saving …",
     saved: "Saved",
     saveError: "Saving failed: {msg}",
+    conflict: "The settings were changed elsewhere in the meantime. “Discard” loads the new state; your changes here are lost.",
     deleteRhythm: "Delete rhythm",
     deleteRhythmConfirm: "Really delete “{name}”? Its routines and day changes will be lost.",
     lastRhythm: "The last rhythm cannot be deleted.",
@@ -681,7 +684,10 @@ class MaestroPanel extends HTMLElement {
 
   _pointMin(point, sun) {
     if (!point) return null;
-    if (point.type === "time") return parseHM(point.time);
+    if (point.type === "time") {
+      const m = parseHM(point.time);
+      return m === null ? null : m + (point.day || 0) * 1440;
+    }
     if (point.type === "sunrise" || point.type === "sunset") {
       let m = (point.type === "sunrise" ? sun.rise : sun.set) + Number(point.offset || 0);
       const lo = parseHM(point.earliest || "");
@@ -846,8 +852,8 @@ class MaestroPanel extends HTMLElement {
         const c = changes?.[e.id];
         if (!c) return e;
         const out = { ...e };
-        if (c.start) out.start = { type: "time", time: c.start };
-        if (c.end) out.end = { type: "time", time: c.end };
+        if (c.start) out.start = { type: "time", time: c.start, day: c.start_day || 0 };
+        if (c.end) out.end = { type: "time", time: c.end, day: c.end_day || 0 };
         return out;
       });
   }
@@ -1076,10 +1082,8 @@ class MaestroPanel extends HTMLElement {
         this._applyDayDialog();
         return;
       case "discard":
-        this.draft = clone(this.config);
-        this.dirty = false;
-        if (!this.draft.rhythms[this.rid]) this.rid = Object.keys(this.draft.rhythms)[0];
-        this._render();
+        this.error = null;
+        this._load();
         return;
       case "save":
         this._save();
@@ -1387,6 +1391,19 @@ class MaestroPanel extends HTMLElement {
         if (c.start && (!orig || c.start !== minutesToHM(orig.start))) e.start = c.start;
         if (c.end && (!orig || c.end !== minutesToHM(orig.end))) e.end = c.end;
       }
+      // Times shifted in the card may lie on the day before or after: a changed time stays as near as possible.
+      const was = r.days?.[dlg.iso]?.entries?.[id];
+      if (was && !c.removed) {
+        for (const f of ["start", "end"]) {
+          const day = was[`${f}_day`];
+          if (day === undefined || !was[f] || !c[f]) continue;
+          const by = parseHM(c[f]) - parseHM(was[f]);
+          e[f] = c[f];
+          e[`${f}_day`] = day + (by > 720 ? -1 : by < -720 ? 1 : 0);
+        }
+        const at = (f) => e[`${f}_day`] * 1440 + parseHM(e[f]);
+        if (e.start_day !== undefined && e.end_day !== undefined && at("end") <= at("start")) e.end_day += 1;
+      }
       if (Object.keys(e).length) entries[id] = e;
     }
     if (Object.keys(entries).length) out.entries = entries;
@@ -1404,15 +1421,55 @@ class MaestroPanel extends HTMLElement {
     this.error = null;
     this._render();
     try {
-      await this._hass.callWS({ type: `${WS}/save`, config: { phases: this.draft.phases, rhythms: this.draft.rhythms, settings: this.draft.settings || {} } });
+      try {
+        await this._sendSave();
+      } catch (err) {
+        if (err?.code !== "conflict") throw err;
+        if (!(await this._mergeDays())) throw new Error("conflict");
+        await this._sendSave();
+      }
       this.saving = false;
       this._flashToast(t.saved);
       await this._load();
     } catch (err) {
       this.saving = false;
-      this.error = fmt(t.saveError, { msg: err?.message || String(err) });
+      const conflict = err?.code === "conflict" || err?.message === "conflict";
+      this.error = conflict ? t.conflict : fmt(t.saveError, { msg: err?.message || String(err) });
       this._render();
     }
+  }
+
+  _sendSave() {
+    const { phases, rhythms, settings } = this.draft;
+    return this._hass.callWS({ type: `${WS}/save`, revision: this.config.revision, config: { phases, rhythms, settings: settings || {} } });
+  }
+
+  /** Take over dates shifted in the card since this page loaded. False when anything else changed there too. */
+  async _mergeDays() {
+    const latest = await this._hass.callWS({ type: `${WS}/config` });
+    const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+    const withoutDays = (config) => ({
+      phases: config.phases,
+      rhythms: Object.fromEntries(Object.entries(config.rhythms).map(([id, r]) => [id, { ...r, days: null }])),
+    });
+    if (!same(withoutDays(latest), withoutDays(this.config))) return false;
+    const merged = clone(this.draft);
+    for (const [id, rhythm] of Object.entries(latest.rhythms)) {
+      const mine = merged.rhythms[id];
+      if (!mine) continue;
+      const base = this.config.rhythms[id].days || {};
+      mine.days = mine.days || {};
+      for (const iso of new Set([...Object.keys(base), ...Object.keys(rhythm.days || {})])) {
+        const theirs = rhythm.days?.[iso];
+        if (same(theirs, base[iso])) continue;
+        if (!same(mine.days[iso], base[iso]) && !same(mine.days[iso], theirs)) return false;
+        if (theirs) mine.days[iso] = clone(theirs);
+        else delete mine.days[iso];
+      }
+    }
+    this.config = latest;
+    this.draft = merged;
+    return true;
   }
 
   _flashToast(text) {

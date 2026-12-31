@@ -1,6 +1,9 @@
 {
   "domain": "cloudless_maestro",
   "name": "Cloudless Maestro",
+  "after_dependencies": [
+    "lovelace"
+  ],
   "codeowners": [
     "@MadisonMedia"
   ],

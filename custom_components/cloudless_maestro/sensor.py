@@ -8,6 +8,7 @@ from typing import Any
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from . import MaestroConfigEntry
 from .entity import MaestroEntity
@@ -25,7 +26,7 @@ async def async_setup_entry(
 
 
 def _iso(value: Any) -> Any:
-    return value.isoformat() if isinstance(value, datetime) else value
+    return dt_util.as_local(value).isoformat() if isinstance(value, datetime) else value
 
 
 class PhaseSensor(MaestroEntity, SensorEntity):
