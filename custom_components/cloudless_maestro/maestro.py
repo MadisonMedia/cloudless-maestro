@@ -448,9 +448,13 @@ class Maestro:
     @callback
     def resume(self, rid: str) -> None:
         """Return to the plan."""
-        self._runtime(rid)["override"] = None
+        runtime = self._runtime(rid)
+        override, runtime["override"] = runtime.get("override"), None
         self._save()
         self.refresh(rid)
+        current = self.current(rid).current
+        if override and override["phase"] == current["phase"]:
+            self._record(LOG_END, rid, phase=self._phase_name(current["phase"]), until=current["end"])
 
     def _adjustments(self, rid: str, evaluation: engine.Evaluation, now: datetime) -> tuple[set[str], set[str]]:
         """Short-term changes of the running day: dates with changed entries, early confirmations."""
@@ -776,13 +780,15 @@ class Maestro:
         old = self.config
         self.config = {**config, "settings": {}}
         self._shifted.clear()
-        for rid in old_rhythms - new_rhythms:
-            await self._async_remove_rhythm(rid)
         for rid in new_rhythms:
             self._runtime(rid)
             override = self.runtime[rid].get("override")
             if override and override["phase"] not in config["rhythms"][rid]["phases"]:
                 self.runtime[rid]["override"] = None
+        # Listeners may ask about any rhythm from now on, and must not hear of phases that are gone.
+        self.evaluations.clear()
+        for rid in old_rhythms - new_rhythms:
+            await self._async_remove_rhythm(rid)
         self._save()
         self._update_devices()
         for factory, add in self._factories:

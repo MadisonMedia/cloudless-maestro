@@ -168,3 +168,22 @@ async def test_removing_maestro_removes_the_log(hass: HomeAssistant, setup_maest
 def test_both_languages_are_complete() -> None:
     assert TEXTS["de"].keys() == TEXTS["en"].keys()
     assert TEXTS["de"]["kinds"].keys() == TEXTS["en"]["kinds"].keys()
+
+
+async def test_a_repeated_write_and_odd_line_breaks(hass: HomeAssistant) -> None:
+    log = LogFile(hass, f"{DOMAIN}.log")
+    entries = [{"n": n, "ts": "2026-01-01T10:00:00+00:00", "kind": "day", "name": "a\u2028b"} for n in (1, 2, 3)]
+    log._append(entries[:2])
+    log._append(entries)
+    assert [e["n"] for e in log.newest_first()] == [3, 2, 1]
+
+
+async def test_back_to_the_plan_with_the_same_phase(hass: HomeAssistant, setup_maestro) -> None:
+    maestro = await setup_maestro()
+    rid = next(iter(maestro.config["rhythms"]))
+    current = maestro.current(rid).current
+    maestro.start_phase(rid, current["phase"], open_end=True)
+    maestro.resume(rid)
+    back, opened = list(maestro.log.newest_first())[:2]
+    assert (back["kind"], opened["kind"]) == ("end", "end")
+    assert "until" in back and "until" not in opened

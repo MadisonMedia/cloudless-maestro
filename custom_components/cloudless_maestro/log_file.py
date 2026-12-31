@@ -21,7 +21,7 @@ from homeassistant.util import dt as dt_util
 _LOGGER = logging.getLogger(__name__)
 
 # How many entries wait in memory at most while the disk refuses them.
-MAX_PENDING = 1000
+MAX_PENDING = 10000
 
 
 class LogFile:
@@ -39,7 +39,12 @@ class LogFile:
 
     async def async_load(self) -> None:
         """Find the number of the last entry."""
-        self._seq = await self.hass.async_add_executor_job(self._last_number)
+        try:
+            self._seq = await self.hass.async_add_executor_job(self._last_number)
+        except OSError as err:
+            # The log must not keep a building block from starting. Seconds are above any number so far.
+            _LOGGER.warning("Could not read %s: %s", self._name, err)
+            self._seq = int(dt_util.utcnow().timestamp())
 
     @callback
     def add(self, kind: str, **data: Any) -> None:
@@ -82,7 +87,7 @@ class LogFile:
 
     @staticmethod
     def _entries(path: Path) -> Iterator[dict[str, Any]]:
-        for line in reversed(path.read_text(encoding="utf-8", errors="replace").splitlines()):
+        for line in reversed(path.read_text(encoding="utf-8", errors="replace").split("\n")):
             try:
                 entry = json.loads(line)
                 if isinstance(entry["n"], int) and isinstance(entry["ts"], str) and isinstance(entry["kind"], str):
@@ -93,11 +98,12 @@ class LogFile:
 
     def _read(self, pending: list[dict[str, Any]]) -> Iterator[dict[str, Any]]:
         yield from reversed(pending)
-        # Some of the pending ones may have reached the disk meanwhile.
+        # Some of the pending ones may have reached the disk meanwhile, and an interrupted write is repeated.
         below = pending[0]["n"] if pending else None
         for path in self._files():
             for entry in self._entries(path):
                 if below is None or entry["n"] < below:
+                    below = entry["n"]
                     yield entry
 
     def _last_number(self) -> int:

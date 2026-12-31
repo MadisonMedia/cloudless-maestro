@@ -175,3 +175,32 @@ async def test_an_older_who_is_left_alone(
     maestro = await setup_maestro()
     assert not maestro.who.available
     assert "Cloudless Who 0.1.0b2 or newer" in caplog.text
+
+
+@pytest.mark.parametrize("also_remove", [False, True])
+async def test_deleting_the_running_phase_of_a_room(
+    hass: HomeAssistant, setup_maestro, hass_storage: dict[str, Any], also_remove: bool
+) -> None:
+    maestro = await setup_maestro()
+    _set_who(hass, FakeWho({"kueche": "p_kim"}))
+    await hass.async_block_till_done()
+    config = _two_rhythms(maestro)
+    kim = next(rid for rid, r in config["rhythms"].items() if r.get("person") == "p_kim")
+    # More rhythms, so that others are refreshed before the one of Kim.
+    for n in range(6):
+        extra = copy.deepcopy(config["rhythms"][kim])
+        config["rhythms"][f"extra_{n}"] = {**extra, "id": f"extra_{n}", "name": f"Extra {n}", "person": None}
+    with _sun():
+        await maestro.async_set_config(config)
+        await hass.async_block_till_done()
+        maestro.start_phase(kim, "party", open_end=True)
+        assert hass.states.get("sensor.kueche_phase").state == "party"
+        config = copy.deepcopy(maestro.config)
+        del config["phases"]["party"]
+        for rhythm in config["rhythms"].values():
+            rhythm["phases"] = [phase for phase in rhythm["phases"] if phase != "party"]
+        if also_remove:
+            del config["rhythms"]["extra_0"]
+        await maestro.async_set_config(config)
+        await hass.async_block_till_done()
+        assert hass.states.get("sensor.kueche_phase").state == maestro.current(kim).current["phase"] != "party"

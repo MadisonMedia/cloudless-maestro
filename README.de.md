@@ -23,7 +23,7 @@ Eine Home-Assistant-Integration, die weiß, welche Phase des Tages gerade gilt. 
 - **Phasen auf Zuruf.** Starte Party, Putzen oder Duschen aus der Karte, für eine Dauer, bis zu einer Uhrzeit oder offen. Der Plan läuft darunter weiter.
 - **Bestätigen und Schlummern.** Eine Phase kann an ihrem Ende anhalten, bis jemand bestätigt, etwa ein Wecker mit „Aufgestanden“, mit Schlummern und einer Höchstdauer.
 - **Wichtige Phasen.** Beginnt eine, endet alles von Hand Gestartete. Eine offene Party verschluckt also nie den Wecker.
-- **Ein Protokoll.** Wann welche Phase lief und was sie ausgelöst hat, mit Filtern und CSV-Export, auf der Cloudless-Seite gemeinsam mit anderen Bausteinen. Maestro hebt es dauerhaft auf.
+- **Ein Protokoll.** Wann welche Phase lief und was sie ausgelöst hat, mit Filtern und CSV-Export, auf der Cloudless-Seite gemeinsam mit anderen Bausteinen. Maestro hebt es auf, bis du die Integration löschst.
 - **Eine Karte und eine Einrichtungsseite**, ohne YAML, auf Deutsch und Englisch.
 
 ## Installieren
