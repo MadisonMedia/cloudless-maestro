@@ -28,6 +28,7 @@ URL_STATIC = "/cloudless_hub_static"
 FILES = Path(__file__).parent / "frontend" / "hub"
 PAGE_FILE = "cloudless-hub.js"
 SETTINGS_FILE = "cloudless-settings.js"
+ICON_FILE = "cloudless-icon.js"
 DEFAULTS = {"settings_entry": True, "sidebar": False}
 
 # What the shared log may ask a building block for, with the command `<domain>/log`.
@@ -77,7 +78,7 @@ def log_page(
 
 def _version() -> str:
     digest = hashlib.sha256()
-    for path in sorted(FILES.glob("*.js")):
+    for path in sorted((*FILES.glob("*.js"), *FILES.glob("*.svg"))):
         digest.update(path.read_bytes())
     return digest.hexdigest()[:12]
 
@@ -93,7 +94,7 @@ class Hub:
         self._store: Store[dict[str, Any]] = Store(hass, 1, HUB)
         self._lock = asyncio.Lock()
         self._version: str | None = None
-        self._script: str | None = None
+        self._scripts: set[str] = set()
 
     async def async_join(
         self,
@@ -153,7 +154,8 @@ class Hub:
                 await self._async_save()
                 return
             frontend.async_remove_panel(self.hass, HUB_URL, warn_if_unknown=False)
-            self._show_script(False)
+            self._show_script(SETTINGS_FILE, False)
+            self._show_script(ICON_FILE, False)
             self.settings = dict(DEFAULTS)
             await self._store.async_remove()
 
@@ -192,20 +194,21 @@ class Hub:
                 frontend_url_path=HUB_URL,
                 webcomponent_name="cloudless-hub-panel",
                 sidebar_title=title,
-                sidebar_icon="mdi:weather-sunny" if title else None,
+                sidebar_icon="cloudless:cloudless" if title else None,
                 module_url=self._url(PAGE_FILE),
                 require_admin=True,
             )
-        self._show_script(self.settings["settings_entry"])
+        self._show_script(SETTINGS_FILE, self.settings["settings_entry"])
+        self._show_script(ICON_FILE, self.settings["settings_entry"] or self.settings["sidebar"])
 
-    def _show_script(self, show: bool) -> None:
-        """Load the script for the settings of Home Assistant on every page, or stop doing so."""
-        if show and self._script is None:
-            self._script = self._url(SETTINGS_FILE)
-            frontend.add_extra_js_url(self.hass, self._script)
-        elif not show and self._script is not None:
-            frontend.remove_extra_js_url(self.hass, self._script)
-            self._script = None
+    def _show_script(self, name: str, show: bool) -> None:
+        """Load a script on every page of Home Assistant, or stop doing so."""
+        if show and name not in self._scripts:
+            self._scripts.add(name)
+            frontend.add_extra_js_url(self.hass, self._url(name))
+        elif not show and name in self._scripts:
+            self._scripts.discard(name)
+            frontend.remove_extra_js_url(self.hass, self._url(name))
 
 
 def get_hub(hass: HomeAssistant) -> Any:

@@ -1,3 +1,5 @@
+<img src="https://raw.githubusercontent.com/MadisonMedia/cloudless-maestro/main/custom_components/cloudless_maestro/brand/icon@2x.png" alt="Maestro logo: day above, night below the horizon" width="120">
+
 # Cloudless Maestro
 
 A Home Assistant integration that knows which phase of the day it is. You set up phases such as Morning, Evening or Bedtime once, combine them into routines for workdays and weekends, and Maestro tells your dashboards and automations what applies now and what comes next. When your day changes, you change the plan, not your automations.
