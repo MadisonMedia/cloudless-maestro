@@ -57,5 +57,6 @@ class PhaseSelect(MaestroEntity, SelectEntity):
         """Set the phase until the plan's next phase begins."""
         for pid, name in self._names().items():
             if name == option:
-                self.maestro.start_phase(self.rid, pid, kind=SOURCE_MANUAL)
+                with self.maestro.acting(self._context.user_id if self._context else None):
+                    self.maestro.start_phase(self.rid, pid, kind=SOURCE_MANUAL)
                 return

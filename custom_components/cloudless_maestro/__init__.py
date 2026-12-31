@@ -14,6 +14,7 @@ from homeassistant.helpers.typing import ConfigType
 
 from .const import CONF_SIDEBAR, DOMAIN, ROOMS_DEVICE, SIGNAL_READY, STORAGE_KEY, STORAGE_VERSION
 from .frontend import async_register_card, async_register_panel, async_unregister_panel
+from .log import MaestroLog
 from .maestro import Maestro
 from .services import async_register_services
 from .websocket_api import async_register_websocket_commands
@@ -82,6 +83,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
         return
     await async_unregister_panel(hass)
     await Store(hass, STORAGE_VERSION, STORAGE_KEY).async_remove()
+    await MaestroLog(hass).async_remove()
 
 
 async def async_remove_config_entry_device(

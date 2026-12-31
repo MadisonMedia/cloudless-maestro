@@ -8,6 +8,7 @@ Restart Home Assistant after updating, then reload the browser or app once.
 
 - **Rooms follow persons,** together with Cloudless Who. Choose on the Maestro page which person a rhythm belongs to. Every room of Who then gets a sensor with the phase of the person it is assigned to, and changes at once when someone else takes over the room. Without a person the sensor is unknown. This needs Cloudless Who 0.1.0b2 or newer. Maestro still works without Who.
 - **One page for Cloudless** at `/cloudless`: Maestro and other Cloudless building blocks, such as Who 0.1.0b3, share a header and are one tap apart. Unsaved changes stay while you look at another section. Sections that are not installed are gray; open one to see what it adds and to install it from the Marketplace.
+- **A log** in the header of that page: which phase ran when and what started it, confirmations, snoozes, shifted days and changes of the setup, together with the entries of Who. Filter by building block, kind, person, room, device or rhythm, period and text, and save the result as CSV. Maestro keeps its entries for good and begins with this version.
 - **"Cloudless" in the settings of Home Assistant,** below Devices & services. Home Assistant has no official way for this, so the entry may be missing after an update of Home Assistant. Turn it off with the sliders in the header.
 - **One shared sidebar entry "Cloudless",** off by default, in the same place.
 

@@ -14,13 +14,15 @@ from homeassistant.util import dt as dt_util
 import voluptuous as vol
 
 from .const import DOMAIN, SIGNAL_READY
+from .hub import LOG_SCHEMA, log_page
+from .log import describer, labels
 from .maestro import Maestro
 
 
 @callback
 def async_register_websocket_commands(hass: HomeAssistant) -> None:
     """Register all commands."""
-    for command in (ws_rhythms, ws_subscribe, ws_action, ws_config, ws_save, ws_day_plans, ws_who):
+    for command in (ws_rhythms, ws_subscribe, ws_action, ws_config, ws_save, ws_day_plans, ws_who, ws_log):
         websocket_api.async_register_command(hass, command)
 
 
@@ -230,54 +232,58 @@ def ws_action(hass: HomeAssistant, connection: websocket_api.ActiveConnection, m
     try:
         data = ACTIONS({k: v for k, v in msg.items() if k not in ("id", "type", "rhythm_id") and v is not None})
         action = data["action"]
-        if action == "start":
-            maestro.start_phase(
-                rid,
-                data["phase"],
-                duration=data.get("duration"),
-                until=_moment(data.get("until")),
-                open_end=bool(data.get("open")),
-            )
-        elif action == "update":
-            maestro.update_override(
-                rid, duration=data.get("duration"), until=_moment(data.get("until")), open_end=bool(data.get("open"))
-            )
-        elif action == "resume":
-            maestro.resume(rid)
-        elif action == "restore":
-            maestro.restore(rid)
-        elif action == "undo_restore":
-            maestro.undo_restore(rid)
-        elif action == "confirm":
-            maestro.confirm(rid)
-        elif action == "snooze":
-            maestro.snooze(rid, data.get("minutes"))
-        elif action == "shift":
-            maestro.shift(
-                rid,
-                _day(data["date"]),
-                data["entry"],
-                _shift_time(data.get("start")),
-                _shift_time(data.get("end")),
-                data["following"],
-                [
-                    {
-                        "date": _day(item["date"]),
-                        "entry": item["entry"],
-                        "start": _moment(item.get("start")),
-                        "end": _moment(item.get("end")),
-                    }
-                    for item in data["also"]
-                ],
-            )
-        elif action == "undo_shift":
-            maestro.undo_shift(rid)
-        elif action == "move":
-            maestro.move(rid, _day(data["date"]), data["entry"], data["delta"])
-        elif action == "reset_day":
-            maestro.reset_day(rid, _day(data["date"]))
-        elif action == "set_routine":
-            maestro.set_routine(rid, _day(data["date"]), data.get("routine"))
+        with maestro.acting(connection.user.id):
+            if action == "start":
+                maestro.start_phase(
+                    rid,
+                    data["phase"],
+                    duration=data.get("duration"),
+                    until=_moment(data.get("until")),
+                    open_end=bool(data.get("open")),
+                )
+            elif action == "update":
+                maestro.update_override(
+                    rid,
+                    duration=data.get("duration"),
+                    until=_moment(data.get("until")),
+                    open_end=bool(data.get("open")),
+                )
+            elif action == "resume":
+                maestro.resume(rid)
+            elif action == "restore":
+                maestro.restore(rid)
+            elif action == "undo_restore":
+                maestro.undo_restore(rid)
+            elif action == "confirm":
+                maestro.confirm(rid)
+            elif action == "snooze":
+                maestro.snooze(rid, data.get("minutes"))
+            elif action == "shift":
+                maestro.shift(
+                    rid,
+                    _day(data["date"]),
+                    data["entry"],
+                    _shift_time(data.get("start")),
+                    _shift_time(data.get("end")),
+                    data["following"],
+                    [
+                        {
+                            "date": _day(item["date"]),
+                            "entry": item["entry"],
+                            "start": _moment(item.get("start")),
+                            "end": _moment(item.get("end")),
+                        }
+                        for item in data["also"]
+                    ],
+                )
+            elif action == "undo_shift":
+                maestro.undo_shift(rid)
+            elif action == "move":
+                maestro.move(rid, _day(data["date"]), data["entry"], data["delta"])
+            elif action == "reset_day":
+                maestro.reset_day(rid, _day(data["date"]))
+            elif action == "set_routine":
+                maestro.set_routine(rid, _day(data["date"]), data.get("routine"))
     except vol.Invalid as err:
         connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
         return
@@ -312,7 +318,7 @@ async def ws_save(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
         connection.send_error(msg["id"], "conflict", "The settings were changed elsewhere in the meantime")
         return
     try:
-        await maestro.async_set_config(msg["config"])
+        await maestro.async_set_config(msg["config"], connection.user.id)
     except vol.Invalid as err:
         connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
         return
@@ -360,3 +366,25 @@ def ws_who(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg:
             "rooms": [{"name": who.area_name(area), "person": person} for area, person in who.rooms().items()],
         },
     )
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/log", **LOG_SCHEMA})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_log(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Return log entries for the shared log, newest first."""
+    maestro = _maestro(hass, connection, msg)
+    if maestro is None:
+        return
+    users = {user.id: user.name for user in await hass.auth.async_get_users()}
+    icons = {pid: phase.get("icon") for pid, phase in maestro.config["phases"].items()}
+    describe = describer(msg["language"], users, icons)
+    entries = maestro.log.newest_first()
+    page = await hass.async_add_executor_job(log_page, entries, describe, msg)
+    if "before" not in msg:
+        page["filters"] = {
+            **labels(msg["language"]),
+            "persons": {person["id"]: person["name"] for person in maestro.who.persons()},
+            "items": {rid: rhythm["name"] for rid, rhythm in maestro.config["rhythms"].items()},
+        }
+    connection.send_result(msg["id"], page)

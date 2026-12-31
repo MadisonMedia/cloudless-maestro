@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 import copy
 from datetime import date, datetime, timedelta
 import hashlib
@@ -25,12 +26,19 @@ from .const import (
     DOMAIN,
     EVENT_PHASE_CHANGED,
     KEEP_DAYS,
+    LOG_CONFIG,
+    LOG_CONFIRM,
+    LOG_DAY,
+    LOG_END,
+    LOG_PHASE,
+    LOG_SNOOZE,
     SOURCE_MANUAL,
     SOURCE_SPECIAL,
     STORAGE_KEY,
     STORAGE_VERSION,
 )
 from .defaults import default_config
+from .log import MaestroLog
 from .model import hm, prune_days, validate_config
 from .who_link import WhoLink
 
@@ -65,6 +73,8 @@ class Maestro:
         self._listeners: dict[str, list[CALLBACK_TYPE]] = {}
         self._timers: dict[str, CALLBACK_TYPE] = {}
         self.who = WhoLink(hass)
+        self.log = MaestroLog(hass)
+        self._acting: dict[str, str] = {}
         self._factories: list[tuple[EntityFactory, Callable[[list[Any]], None]]] = []
         self._sun_cache: dict[tuple[str, date], datetime | None] = {}
         self._last: dict[str, tuple[Any, ...]] = {}
@@ -76,6 +86,7 @@ class Maestro:
 
         A file that does not pass the check is left as it is: starting with the example would overwrite it.
         """
+        await self.log.async_load()
         data = await self.store.async_load()
         if not data:
             self.config = validate_config(default_config(self.hass.config.language))
@@ -102,6 +113,49 @@ class Maestro:
             cancel()
         self._timers.clear()
         await self.store.async_save({**self.config, "runtime": self.runtime})
+        await self.log.async_flush()
+
+    # Log
+
+    @contextmanager
+    def acting(self, user_id: str | None) -> Iterator[None]:
+        """Note who causes the changes made meanwhile: a user, or an automation. Not to be held across an await."""
+        before = self._acting
+        self._acting = {"user": user_id} if user_id else {"via": "automation"}
+        try:
+            yield
+        finally:
+            self._acting = before
+
+    def _record(self, kind: str, rid: str | None = None, **data: Any) -> None:
+        """Log something about a rhythm. Names go along, so that entries stay readable when things are deleted."""
+        rhythm = self.config["rhythms"].get(rid, {})
+        about = {"rhythm": rid, "name": rhythm.get("name"), "person": rhythm.get("person")}
+        self.log.add(kind, **{**about, **self._acting, **_iso(data)})
+
+    def _phase_name(self, phase: str | None) -> str | None:
+        return self.config["phases"].get(phase, {}).get("name", phase)
+
+    def _record_phase(self, rid: str, current: dict[str, Any], starting: bool) -> None:
+        """Log a new phase, also one that began while Home Assistant was not running."""
+        runtime = self._runtime(rid)
+        last, phase = runtime.get("logged"), current["phase"]
+        if last == phase:
+            return
+        runtime["logged"] = phase
+        self._save()
+        over_plan = current["source"] in (SOURCE_MANUAL, SOURCE_SPECIAL)
+        self._record(
+            LOG_PHASE,
+            rid,
+            phase=phase,
+            to=self._phase_name(phase),
+            before=last,
+            source=current["source"],
+            until=current["end"] if over_plan else None,
+            since=current["start"] if starting else None,
+            **{"from": self._phase_name(last)},
+        )
 
     # Entities
 
@@ -199,6 +253,7 @@ class Maestro:
         signature = (current["phase"], current["status"], current["source"])
         previous = self._last.get(rid)
         self._last[rid] = signature
+        self._record_phase(rid, current, previous is None)
         if previous is not None and previous != signature:
             rhythm = self.rhythm(rid)
             self.hass.bus.async_fire(
@@ -355,6 +410,7 @@ class Maestro:
             end = self._next_planned(rid)
         else:
             end = self._end_from(now, definition, duration, until, open_end)
+        logged = self._runtime(rid).get("logged")
         self._runtime(rid)["override"] = {
             "phase": phase,
             "kind": kind,
@@ -363,6 +419,8 @@ class Maestro:
         }
         self._save()
         self.refresh(rid)
+        if logged == phase:
+            self._record(LOG_END, rid, phase=self._phase_name(phase), until=end)
 
     @callback
     def update_override(
@@ -382,6 +440,7 @@ class Maestro:
         else:
             end = self._end_from(now, definition, None, until, open_end)
         override["end"] = end.isoformat() if end else None
+        self._record(LOG_END, rid, phase=self._phase_name(override["phase"]), until=end)
         self._save()
         self.refresh(rid)
 
@@ -450,6 +509,7 @@ class Maestro:
         for key in early:
             runtime["confirmed"].pop(key, None)
             runtime["snoozed"].pop(key, None)
+        self._record(LOG_DAY, rid, detail="restore")
         self._after_day_change(rid)
 
     @callback
@@ -463,6 +523,7 @@ class Maestro:
         runtime = self._runtime(rid)
         runtime["confirmed"].update(undo["confirmed"])
         runtime["snoozed"].update(undo["snoozed"])
+        self._record(LOG_DAY, rid, detail="undo")
         self._after_day_change(rid)
 
     @callback
@@ -482,6 +543,7 @@ class Maestro:
         runtime["confirmed"][target.key] = now.isoformat()
         runtime["snoozed"].pop(target.key, None)
         self._prune_runtime(rid)
+        self._record(LOG_CONFIRM, rid, phase=self._phase_name(target.phase))
         self._save()
         self.refresh(rid)
 
@@ -498,6 +560,7 @@ class Maestro:
         minutes = minutes or phase.get("snooze_minutes", 9)
         until = dt_util.utcnow().replace(second=0, microsecond=0) + timedelta(minutes=minutes)
         self._runtime(rid)["snoozed"][target.key] = until.isoformat()
+        self._record(LOG_SNOOZE, rid, phase=self._phase_name(target.phase), until=until)
         self._save()
         self.refresh(rid)
 
@@ -580,6 +643,16 @@ class Maestro:
             raise
         touched = {k for k in {*before, *days} if before.get(k) != days.get(k)}
         self._shifted[rid] = {k: before.get(k) for k in touched}
+        moved = next(s for s in self._day_items(rid, day) if s.entry == entry)
+        self._record(
+            LOG_DAY,
+            rid,
+            detail="shift",
+            date=day,
+            phase=self._phase_name(moved.phase),
+            start=moved.start,
+            end=moved.end,
+        )
         self._after_day_change(rid)
 
     def _important(self, rid: str, dates: set[date]) -> dict[str | None, str]:
@@ -642,6 +715,7 @@ class Maestro:
                 days.pop(day, None)
             else:
                 days[day] = content
+        self._record(LOG_DAY, rid, detail="undo")
         self._after_day_change(rid)
 
     @callback
@@ -658,6 +732,7 @@ class Maestro:
         """Drop all changes of a date."""
         self._shifted.pop(rid, None)
         self.rhythm(rid).get("days", {}).pop(day.isoformat(), None)
+        self._record(LOG_DAY, rid, detail="reset", date=day)
         self._after_day_change(rid)
 
     @callback
@@ -668,6 +743,8 @@ class Maestro:
             raise HomeAssistantError(f"Unknown routine {routine}")
         self._shifted.pop(rid, None)
         self._day(rid, day)["routine"] = routine
+        name = rhythm["routines"][routine]["name"] if routine is not None else None
+        self._record(LOG_DAY, rid, detail="routine", date=day, routine=name)
         self._after_day_change(rid)
 
     def _after_day_change(self, rid: str) -> None:
@@ -690,11 +767,12 @@ class Maestro:
         data = {k: self.config[k] for k in ("phases", "rhythms")}
         return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()[:16]
 
-    async def async_set_config(self, data: dict[str, Any]) -> None:
+    async def async_set_config(self, data: dict[str, Any], user_id: str | None = None) -> None:
         """Replace the configuration from the Maestro page."""
         config = validate_config(copy.deepcopy(data))
         old_rhythms = set(self.config["rhythms"])
         new_rhythms = set(config["rhythms"])
+        old = self.config
         self.config = {**config, "settings": {}}
         self._shifted.clear()
         for rid in old_rhythms - new_rhythms:
@@ -712,8 +790,26 @@ class Maestro:
                 entities.extend(factory(rid))
             if entities:
                 add(entities)
-        for rid in new_rhythms:
-            self.refresh(rid)
+        with self.acting(user_id):
+            self._record_config(old)
+            for rid in new_rhythms:
+                self.refresh(rid)
+
+    def _record_config(self, old: dict[str, Any]) -> None:
+        """Log what was changed on the Maestro page: that it was, not the values."""
+        if old["phases"] != self.config["phases"]:
+            self._record(LOG_CONFIG, detail="phases")
+        before, after = old["rhythms"], self.config["rhythms"]
+        for rid in before.keys() - after.keys():
+            self._record(LOG_CONFIG, rid, detail="removed", name=before[rid]["name"], person=before[rid].get("person"))
+        for rid, rhythm in after.items():
+            if rid not in before:
+                self._record(LOG_CONFIG, rid, detail="added")
+                continue
+            if any(rhythm.get(k) != before[rid].get(k) for k in {*rhythm, *before[rid]} - {"days"}):
+                self._record(LOG_CONFIG, rid, detail="rhythm")
+            if (rhythm.get("days") or {}) != (before[rid].get("days") or {}):
+                self._record(LOG_CONFIG, rid, detail="days")
 
     async def _async_remove_rhythm(self, rid: str) -> None:
         if (cancel := self._timers.pop(rid, None)) is not None:

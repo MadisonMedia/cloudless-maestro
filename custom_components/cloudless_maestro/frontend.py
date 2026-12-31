@@ -91,6 +91,7 @@ async def async_register_panel(hass: HomeAssistant, sidebar: bool) -> None:
         component=PANEL_COMPONENT,
         module_url=f"{URL_STATIC}/{PANEL_FILE}?v={version}",
         sidebar=sidebar,
+        log=True,
     )
 
 

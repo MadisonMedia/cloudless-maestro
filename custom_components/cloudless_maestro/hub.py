@@ -8,6 +8,8 @@ provides the shared page, the others join it, so none depends on another. Keep `
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable, Iterable
+from datetime import timedelta
 import hashlib
 from pathlib import Path
 from typing import Any
@@ -15,7 +17,9 @@ from typing import Any
 from homeassistant.components import frontend, panel_custom, websocket_api
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 import voluptuous as vol
 
 HUB = "cloudless_hub"
@@ -25,6 +29,50 @@ FILES = Path(__file__).parent / "frontend" / "hub"
 PAGE_FILE = "cloudless-hub.js"
 SETTINGS_FILE = "cloudless-settings.js"
 DEFAULTS = {"settings_entry": True, "sidebar": False}
+
+# What the shared log may ask a building block for, with the command `<domain>/log`.
+LOG_SCHEMA = {
+    vol.Optional("limit", default=100): vol.All(int, vol.Range(min=1, max=1000)),
+    vol.Optional("before"): int,
+    vol.Optional("language", default="en"): str,
+    vol.Optional("start"): cv.date,
+    vol.Optional("end"): cv.date,
+    **{vol.Optional(key): str for key in ("kind", "person", "area", "item", "text")},
+}
+
+
+def log_page(
+    entries: Iterable[dict[str, Any]], describe: Callable[[dict[str, Any]], dict[str, Any]], msg: dict[str, Any]
+) -> dict[str, Any]:
+    """Return the entries the shared log asks for. `entries` come newest first, each with `n`, `ts` and `kind`.
+
+    `describe` returns what to show (`text`, `note`, `icon`, `tone`) and what to filter by (`persons`, `area`, `item`).
+    """
+    start = dt_util.start_of_local_day(msg["start"]) if "start" in msg else None
+    end = dt_util.start_of_local_day(msg["end"] + timedelta(days=1)) if "end" in msg else None
+    text = msg.get("text", "").strip().casefold()
+    found: list[dict[str, Any]] = []
+    for entry in entries:
+        if "before" in msg and entry["n"] >= msg["before"]:
+            continue
+        if "kind" in msg and entry["kind"] != msg["kind"]:
+            continue
+        if start or end:
+            moment = dt_util.parse_datetime(entry["ts"])
+            if moment is None or (start and moment < start) or (end and moment >= end):
+                continue
+        shown = describe(entry)
+        if "person" in msg and msg["person"] not in shown.pop("persons", ()):
+            continue
+        if any(key in msg and msg[key] != shown.get(key) for key in ("area", "item")):
+            continue
+        if text and text not in f"{shown['text']} {shown.get('note') or ''}".casefold():
+            continue
+        if len(found) == msg["limit"]:
+            return {"entries": found, "more": True}
+        keys = ("text", "note", "icon", "tone")
+        found.append({**{k: entry[k] for k in ("n", "ts", "kind")}, **{k: shown[k] for k in keys if shown.get(k)}})
+    return {"entries": found, "more": False}
 
 
 def _version() -> str:
@@ -58,10 +106,14 @@ class Hub:
         component: str,
         module_url: str,
         sidebar: bool = False,
+        log: bool = False,
+        **_later: Any,
     ) -> None:
         """Register the page of a building block and show it on the shared one.
 
         `sidebar` counts only the first time a building block joins; later the shared setting does.
+        `log` tells that it answers `<domain>/log` for the shared log, see LOG_SCHEMA and log_page.
+        `_later` takes what newer building blocks may pass on.
         """
         async with self._lock:
             await self._async_start()
@@ -78,7 +130,15 @@ class Hub:
                     require_admin=True,
                     # The gear under Devices & services opens this page.
                     config_panel_domain=domain,
-                    config={"cloudless": {"name": name, "icon": icon, "order": order, "hub": self._url(PAGE_FILE)}},
+                    config={
+                        "cloudless": {
+                            "name": name,
+                            "icon": icon,
+                            "order": order,
+                            "hub": self._url(PAGE_FILE),
+                            "log": f"{domain}/log" if log else None,
+                        }
+                    },
                 )
             await self._async_apply()
 
