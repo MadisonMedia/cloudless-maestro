@@ -332,7 +332,7 @@ class CloudlessHubPanel extends HTMLElement {
     const first = !this._hass || this._hass.panels !== hass?.panels;
     this._hass = hass;
     for (const { el } of this._pages.values()) if (el) el.hass = hass;
-    if (first) this._show();
+    if (first) this._show(false);
   }
 
   get hass() {
@@ -356,7 +356,8 @@ class CloudlessHubPanel extends HTMLElement {
     this._panel = value;
   }
 
-  _show() {
+  /** Show the page of the address. `moved`: someone went there, so it also shows what the address asks for. */
+  _show(moved = true) {
     if (!this._hass || !this.isConnected || !inHub()) return;
     const pages = pagesOf(this._hass);
     const find = (key) => pages.find((p) => p.key === key);
@@ -383,8 +384,8 @@ class CloudlessHubPanel extends HTMLElement {
       open = null;
     }
     const query = new URLSearchParams(window.location.search);
-    if (open) open.el?.openAt?.(query);
-    else this._create(page);
+    if (!open) this._create(page);
+    else if (moved) open.el?.openAt?.(query);
   }
 
   _message(text) {

@@ -23,7 +23,7 @@ A Home Assistant integration that knows which phase of the day it is. You set up
 - **Phases on the spot.** Start Party, Cleaning or Shower from the card, for a duration, until a time or open-ended. The plan goes on underneath.
 - **Confirm and snooze.** A phase can hold at its end until someone confirms, such as an alarm with "I'm up", with snooze and a longest wait.
 - **Important phases.** When one begins, it ends whatever was started by hand. An open-ended party never swallows the alarm.
-- **A log.** Which phase ran when and what started it, with filters and CSV export, on the Cloudless page together with other building blocks. Maestro keeps it for good.
+- **A log.** Which phase ran when and what started it, with filters and CSV export, on the Cloudless page together with other building blocks. Maestro keeps it until you delete the integration.
 - **One card and one setup page**, without YAML, in English and German.
 
 ## Install
