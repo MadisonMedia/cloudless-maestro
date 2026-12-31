@@ -74,25 +74,29 @@ def async_register_services(hass: HomeAssistant) -> None:
     async def start_phase(call: ServiceCall) -> None:
         maestro = _maestro(hass)
         rid = _rhythm_id(hass, maestro, call.data[ATTR_RHYTHM])
-        maestro.start_phase(
-            rid,
-            call.data[ATTR_PHASE],
-            duration=call.data.get(ATTR_DURATION),
-            until=_until(call.data.get(ATTR_UNTIL)),
-            open_end=call.data[ATTR_OPEN],
-        )
+        with maestro.acting(call.context.user_id):
+            maestro.start_phase(
+                rid,
+                call.data[ATTR_PHASE],
+                duration=call.data.get(ATTR_DURATION),
+                until=_until(call.data.get(ATTR_UNTIL)),
+                open_end=call.data[ATTR_OPEN],
+            )
 
     async def resume_plan(call: ServiceCall) -> None:
         maestro = _maestro(hass)
-        maestro.resume(_rhythm_id(hass, maestro, call.data[ATTR_RHYTHM]))
+        with maestro.acting(call.context.user_id):
+            maestro.resume(_rhythm_id(hass, maestro, call.data[ATTR_RHYTHM]))
 
     async def confirm(call: ServiceCall) -> None:
         maestro = _maestro(hass)
-        maestro.confirm(_rhythm_id(hass, maestro, call.data[ATTR_RHYTHM]))
+        with maestro.acting(call.context.user_id):
+            maestro.confirm(_rhythm_id(hass, maestro, call.data[ATTR_RHYTHM]))
 
     async def snooze(call: ServiceCall) -> None:
         maestro = _maestro(hass)
-        maestro.snooze(_rhythm_id(hass, maestro, call.data[ATTR_RHYTHM]), call.data.get(ATTR_MINUTES))
+        with maestro.acting(call.context.user_id):
+            maestro.snooze(_rhythm_id(hass, maestro, call.data[ATTR_RHYTHM]), call.data.get(ATTR_MINUTES))
 
     hass.services.async_register(DOMAIN, "start_phase", start_phase, schema=START_SCHEMA)
     hass.services.async_register(DOMAIN, "resume_plan", resume_plan, schema=RHYTHM_SCHEMA)

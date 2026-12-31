@@ -4,6 +4,7 @@
 
 const HUB = "/cloudless";
 const LAST = "cloudless-hub-page";
+const LOG_FILE = `${new URL("cloudless-log.js", import.meta.url).href}${new URL(import.meta.url).search}`;
 
 // The building blocks that can take part. Those that are not there yet are gray in the header and say what they add.
 const CATALOG = [
@@ -33,7 +34,7 @@ const CATALOG = [
 
 const T = {
   de: {
-    missing: "nicht eingerichtet", checking: "Einen Moment …",
+    log: "Protokoll", missing: "nicht eingerichtet", checking: "Einen Moment …",
     notInstalled: "{name} ist nicht installiert.", notSetUp: "{name} ist installiert, aber noch nicht eingerichtet.",
     notJoined: "{name} ist eingerichtet, zeigt hier aber noch keine Seite. Vielleicht ist die Version zu alt oder {name} konnte nicht starten.",
     install: "Im Marketplace installieren", installHacs: "In HACS installieren", installHelp: "Dort siehst du Version und Hinweise und lädst {name} herunter. Danach Home Assistant neu starten und hier einrichten.",
@@ -47,7 +48,7 @@ const T = {
     empty: "Kein Cloudless-Baustein ist eingerichtet.", failed: "Die Seite konnte nicht geladen werden.",
   },
   en: {
-    missing: "not set up", checking: "One moment …",
+    log: "Log", missing: "not set up", checking: "One moment …",
     notInstalled: "{name} is not installed.", notSetUp: "{name} is installed but not set up yet.",
     notJoined: "{name} is set up but shows no page here. Its version may be too old, or {name} could not start.",
     install: "Install from the Marketplace", installHacs: "Install from HACS", installHelp: "There you see the version and notes and download {name}. Then restart Home Assistant and set it up here.",
@@ -65,11 +66,14 @@ const tr = (hass) => ((hass?.language || hass?.locale?.language || "en").startsW
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const icon = (path) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"></path></svg>`;
 
-/** All building blocks for the header; `panel` is missing for those that are not there. */
+/** All sections for the header; `panel` is missing for building blocks that are not there. */
 const pagesOf = (hass) => {
   const pages = new Map(CATALOG.map((c) => [c.key, { ...c }]));
   for (const [key, panel] of Object.entries(hass?.panels || {}))
     if (panel.config?.cloudless) pages.set(key, { ...pages.get(key), key, panel, ...panel.config.cloudless });
+  // The shared log, as soon as one building block keeps one.
+  if ([...pages.values()].some((p) => p.log))
+    pages.set("log", { key: "log", name: tr(hass).log, icon: "mdi:text-box-search-outline", order: 1000, panel: { config: { _panel_custom: { name: "cloudless-log", module_url: LOG_FILE } } } });
   return [...pages.values()].sort((a, b) => a.order - b.order);
 };
 
@@ -80,7 +84,7 @@ const go = (path) => {
   window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
 };
 
-/** Open a page on /cloudless, e.g. open("cloudless-who", "tab=rooms"). Asks first if `from` would lose changes. */
+/** Open a page on /cloudless, e.g. open("cloudless-who", "tab=rooms") or open("log", "person=…"). Asks first if `from` would lose changes. */
 function open(key, query = "", from = null) {
   const inside = inHub();
   if (!inside && from?.dirty && !window.confirm(tr(from.hass).unsaved)) return false;

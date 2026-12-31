@@ -32,6 +32,8 @@ async def _join(hub: Any, name: str, sidebar: bool = False) -> None:
         component=f"cloudless-{name}-panel",
         module_url=f"/{name}.js",
         sidebar=sidebar,
+        log=name == "one",
+        something_newer=True,
     )
 
 
@@ -45,6 +47,8 @@ async def test_pages_and_entries(hass: HomeAssistant, scripts: set[str], hass_st
     # The gear under Devices & services leads to the own page, whatever else is turned off.
     assert panels["cloudless-one"].config_panel_domain == "cloudless_one"
     assert panels["cloudless-one"].config["cloudless"]["name"] == "one"
+    assert panels["cloudless-one"].config["cloudless"]["log"] == "cloudless_one/log"
+    assert panels["cloudless-two"].config["cloudless"]["log"] is None
     assert all(panel.require_admin and panel.sidebar_title is None for panel in panels.values())
     assert len(scripts) == 1
 

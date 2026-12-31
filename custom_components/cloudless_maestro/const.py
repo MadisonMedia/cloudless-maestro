@@ -17,6 +17,14 @@ EVENT_PHASE_CHANGED = f"{DOMAIN}_phase_changed"
 
 CONF_SIDEBAR = "sidebar"
 
+# Kinds of log entries.
+LOG_PHASE = "phase"
+LOG_END = "end"
+LOG_CONFIRM = "confirm"
+LOG_SNOOZE = "snooze"
+LOG_DAY = "day"
+LOG_CONFIG = "config"
+
 COLOR_KEYS = (
     "indigo",
     "orange",

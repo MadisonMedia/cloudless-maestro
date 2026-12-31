@@ -29,6 +29,7 @@ const T = {
     editRhythm: "Rhythmus bearbeiten",
     who: "Person in Cloudless Who", whoNone: "Keine", whoTaken: "{name} (hat „{rhythm}“)", whoGone: "Nicht mehr vorhanden",
     whoRooms: "Diese Räume folgen gerade diesem Rhythmus: {rooms}.", whoNoRooms: "Räume, die dieser Person in Cloudless Who zugeordnet sind, folgen diesem Rhythmus.",
+    logOpen: "Protokoll dieses Rhythmus",
     whoOpen: "Person in Who öffnen", whoOpenAll: "Who öffnen",
     whoMissing: "Damit Räume dem Rhythmus einer Person folgen, ist Cloudless Who nötig.",
     noRhythm: "Noch kein Rhythmus angelegt.",
@@ -149,6 +150,7 @@ const T = {
     editRhythm: "Edit rhythm",
     who: "Person in Cloudless Who", whoNone: "None", whoTaken: "{name} (has “{rhythm}”)", whoGone: "No longer there",
     whoRooms: "These rooms follow this rhythm now: {rooms}.", whoNoRooms: "Rooms assigned to this person in Cloudless Who follow this rhythm.",
+    logOpen: "Log of this rhythm",
     whoOpen: "Open person in Who", whoOpenAll: "Open Who",
     whoMissing: "For rooms to follow a person's rhythm, Cloudless Who is needed.",
     noRhythm: "No rhythm yet.",
@@ -945,6 +947,9 @@ class MaestroPanel extends HTMLElement {
         return;
       case "open-who":
         window.cloudlessHub.open("cloudless-who", data.id ? `person=${encodeURIComponent(data.id)}` : "tab=persons", this);
+        return;
+      case "open-log":
+        window.cloudlessHub.open("log", `item=${encodeURIComponent(`cloudless_maestro:${this.rid}`)}`, this);
         return;
       case "dlg-kind":
         this.dlg.data.kind = data.value;
@@ -1937,6 +1942,7 @@ class MaestroPanel extends HTMLElement {
         <div class="two"><div class="field"><span class="label">${t.name}</span><input class="input" data-f="dlg.name" value="${escapeHtml(d.name)}"></div>${this._iconField(d.icon)}</div>
         ${this._kindSeg(d.kind)}
         ${this._whoField(d)}
+        ${window.cloudlessHub && this.config?.rhythms?.[this.rid] ? `<button class="btn" style="align-self:flex-start" data-act="open-log">${t.logOpen}</button>` : ""}
       </div>
       <div class="dfoot"><button class="btn ghost danger lead" data-act="rhythm-delete">${svg("trash", 16)}${this.dlg.confirmDelete ? t.delete : t.deleteRhythm}</button><span class="spacer"></span>
         <button class="btn ghost" data-act="dlg-cancel">${t.cancel}</button><button class="btn primary" data-act="rhythm-apply">${t.apply}</button></div>
