@@ -5,8 +5,39 @@
 const HUB = "/cloudless";
 const LAST = "cloudless-hub-page";
 
+// The building blocks that can take part. Those that are not there yet are gray in the header and say what they add.
+const CATALOG = [
+  {
+    key: "cloudless-who", domain: "cloudless_who", name: "Who", icon: "mdi:account-switch", order: 10,
+    de: {
+      lead: "Personen, Rechte und Räume für dein Zuhause.",
+      points: ["Personen mit eigenem Bild und auf Wunsch einer PIN", "Rechte je Person und Funktion: erlaubt, mit PIN oder gesperrt", "Schneller Wechsel der Person an jedem Dashboard", "Mit Maestro: Räume folgen dem Rhythmus der Person, der sie zugeordnet sind"],
+    },
+    en: {
+      lead: "Persons, rights and rooms for your home.",
+      points: ["Persons with their own picture and, if wanted, a PIN", "Rights per person and function: allowed, with PIN or blocked", "A quick switch of person at each dashboard", "With Maestro: rooms follow the rhythm of the person they are assigned to"],
+    },
+  },
+  {
+    key: "cloudless-maestro", domain: "cloudless_maestro", name: "Maestro", icon: "mdi:metronome", order: 20,
+    de: {
+      lead: "Dein Tag in Phasen, vom Wecker bis zur Schlafenszeit.",
+      points: ["Phasen wie Morgen, Abend oder Party, die deine Automationen nutzen können", "Tagesabläufe, Wochenplan und Kalender für jede Person", "Eine Karte mit Uhr, aktueller Phase und dem ganzen Tag", "Mit Who: Jeder Raum zeigt die Phase der Person, der er zugeordnet ist"],
+    },
+    en: {
+      lead: "Your day in phases, from the alarm to bedtime.",
+      points: ["Phases such as morning, evening or party for your automations to use", "Routines, a week plan and a calendar for every person", "A card with a clock, the current phase and the whole day", "With Who: every room shows the phase of the person it is assigned to"],
+    },
+  },
+];
+
 const T = {
   de: {
+    missing: "nicht eingerichtet", checking: "Einen Moment …",
+    notInstalled: "{name} ist nicht installiert.", notSetUp: "{name} ist installiert, aber noch nicht eingerichtet.",
+    notJoined: "{name} ist eingerichtet, zeigt hier aber noch keine Seite. Vielleicht ist die Version zu alt oder {name} konnte nicht starten.",
+    install: "Im Marketplace installieren", installHacs: "In HACS installieren", installHelp: "Dort siehst du Version und Hinweise und lädst {name} herunter. Danach Home Assistant neu starten und hier einrichten.",
+    setUp: "Einrichten", check: "Integration ansehen", github: "Auf GitHub ansehen",
     back: "Zurück", pages: "Cloudless-Bereiche", settings: "Einträge für Cloudless", close: "Schließen",
     entry: "In den Einstellungen von Home Assistant",
     entryHelp: "Zeigt „Cloudless“ in der Liste unter Einstellungen. Home Assistant sieht das nicht offiziell vor, nach einem Update kann der Eintrag fehlen.",
@@ -16,6 +47,11 @@ const T = {
     empty: "Kein Cloudless-Baustein ist eingerichtet.", failed: "Die Seite konnte nicht geladen werden.",
   },
   en: {
+    missing: "not set up", checking: "One moment …",
+    notInstalled: "{name} is not installed.", notSetUp: "{name} is installed but not set up yet.",
+    notJoined: "{name} is set up but shows no page here. Its version may be too old, or {name} could not start.",
+    install: "Install from the Marketplace", installHacs: "Install from HACS", installHelp: "There you see the version and notes and download {name}. Then restart Home Assistant and set it up here.",
+    setUp: "Set up", check: "View integration", github: "View on GitHub",
     back: "Back", pages: "Cloudless sections", settings: "Entries for Cloudless", close: "Close",
     entry: "In the settings of Home Assistant",
     entryHelp: "Shows “Cloudless” in the list under Settings. Home Assistant has no official way for this, so the entry may be missing after an update.",
@@ -29,13 +65,20 @@ const tr = (hass) => ((hass?.language || hass?.locale?.language || "en").startsW
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const icon = (path) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"></path></svg>`;
 
-const pagesOf = (hass) =>
-  Object.entries(hass?.panels || {})
-    .filter(([, p]) => p.config?.cloudless)
-    .map(([key, panel]) => ({ key, panel, ...panel.config.cloudless }))
-    .sort((a, b) => a.order - b.order);
+/** All building blocks for the header; `panel` is missing for those that are not there. */
+const pagesOf = (hass) => {
+  const pages = new Map(CATALOG.map((c) => [c.key, { ...c }]));
+  for (const [key, panel] of Object.entries(hass?.panels || {}))
+    if (panel.config?.cloudless) pages.set(key, { ...pages.get(key), key, panel, ...panel.config.cloudless });
+  return [...pages.values()].sort((a, b) => a.order - b.order);
+};
 
 const inHub = () => window.location.pathname === HUB || window.location.pathname.startsWith(`${HUB}/`);
+
+const go = (path) => {
+  window.history.pushState(null, "", path);
+  window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+};
 
 /** Open a page on /cloudless, e.g. open("cloudless-who", "tab=rooms"). Asks first if `from` would lose changes. */
 function open(key, query = "", from = null) {
@@ -86,7 +129,8 @@ class CloudlessBar extends HTMLElement {
       .map((p) => {
         const on = p.key === current;
         const ico = customElements.get("ha-icon") ? `<ha-icon icon="${esc(p.icon)}"></ha-icon>` : "";
-        return `<button class="pill ${on ? "on" : ""}" data-key="${esc(p.key)}" ${on ? 'aria-current="page"' : ""} title="${esc(p.name)}" aria-label="${esc(p.name)}">${ico}<span>${esc(p.name)}</span></button>`;
+        const label = p.panel ? p.name : `${p.name} (${t.missing})`;
+        return `<button class="pill ${on ? "on" : ""} ${p.panel ? "" : "off"}" data-key="${esc(p.key)}" ${on ? 'aria-current="page"' : ""} title="${esc(label)}" aria-label="${esc(label)}">${ico}<span>${esc(p.name)}</span></button>`;
       })
       .join("");
     this.shadowRoot.innerHTML = `<style>
@@ -100,6 +144,7 @@ class CloudlessBar extends HTMLElement {
       .pill { height: 40px; border-radius: 20px; padding: 0 16px 0 12px; display: flex; align-items: center; gap: 8px; font-size: 16px; opacity: .7; --mdc-icon-size: 20px; }
       .pill:hover { opacity: 1; }
       .pill.on { opacity: 1; font-weight: 500; background: color-mix(in srgb, currentColor 10%, transparent); }
+      .pill.off:not(.on) { opacity: .38; } .pill.off:not(.on):hover { opacity: .6; }
       @container (max-width: 420px) { .pill:not(.on) span { display: none; } .pill:not(.on) { padding: 0 10px; } .pill { font-size: 15px; } }
       </style>
       ${back ? `<button class="round" data-back aria-label="${t.back}" title="${t.back}">${icon("M19 12H5M11 6l-6 6 6 6")}</button>` : ""}
@@ -157,6 +202,102 @@ async function showSettings(hass) {
   dialog.addEventListener("close", () => host.remove());
   dialog.showModal();
   call();
+}
+
+/** What a building block that is not there would add, and the next step to get it. */
+class CloudlessInfo extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" }).addEventListener("click", (ev) => {
+      const el = ev.target.closest("[data-go]");
+      if (!el) return;
+      ev.preventDefault();
+      go(el.dataset.go);
+    });
+  }
+
+  set hass(hass) {
+    const first = !this._hass;
+    this._hass = hass;
+    if (first) this._check();
+    this._sync();
+  }
+
+  get hass() {
+    return this._hass;
+  }
+
+  set narrow(value) {
+    this._narrow = value;
+    this._sync();
+  }
+
+  /** Someone came back here, perhaps after the installation. */
+  openAt() {
+    this._check();
+  }
+
+  async _check() {
+    const { domain } = this.page;
+    this.state = this.state || null;
+    this._render();
+    try {
+      await this._hass.callWS({ type: "manifest/get", integration: domain });
+      const entries = await this._hass.callWS({ type: "config_entries/get", domain });
+      this.state = entries.length ? "notJoined" : "notSetUp";
+    } catch (_err) {
+      this.state = "notInstalled";
+    }
+    this._render();
+  }
+
+  _action(t) {
+    const { domain, key, name } = this.page;
+    const button = (path, label) => `<a class="btn" href="${esc(path)}" data-go="${esc(path)}">${esc(label)}</a>`;
+    if (this.state === "notSetUp") return button(`/config/integrations/dashboard/add?domain=${domain}`, t.setUp);
+    if (this.state === "notJoined") return button(`/config/integrations/integration/${domain}`, t.check);
+    const repo = `owner=MadisonMedia&repository=${key}&category=integration`;
+    const panels = this._hass.panels || {};
+    let main = "";
+    if (panels.marketplace) main = button(`/marketplace/repository?${repo}`, t.install);
+    else if (panels.hacs) main = button(`/hacs/_my_redirect/hacs_repository?${repo}`, t.installHacs);
+    return `${main}<a class="btn plain" href="https://github.com/MadisonMedia/${esc(key)}" target="_blank" rel="noreferrer noopener">${esc(t.github)}</a>
+      ${main ? `<p class="help">${esc(t.installHelp.replaceAll("{name}", name))}</p>` : ""}`;
+  }
+
+  _render() {
+    const t = tr(this._hass);
+    const text = this.page[t === T.de ? "de" : "en"];
+    const ico = customElements.get("ha-icon") ? `<span class="ico"><ha-icon icon="${esc(this.page.icon)}"></ha-icon></span>` : "";
+    this.shadowRoot.innerHTML = `<style>
+      :host { display: flex; flex-direction: column; height: 100%; background: var(--primary-background-color); color: var(--primary-text-color); font-family: var(--ha-font-family-body, Roboto, system-ui, sans-serif); }
+      .toolbar { display: flex; align-items: center; gap: 4px; height: var(--header-height, 56px); padding: 0 12px; flex: none; box-sizing: border-box; background: var(--app-header-background-color, var(--primary-background-color));
+        color: var(--app-header-text-color, var(--primary-text-color)); border-bottom: var(--app-header-border-bottom, 1px solid var(--divider-color)); }
+      .scroller { flex: 1; overflow-y: auto; padding: 32px 16px; }
+      .card { max-width: 560px; margin: 0 auto; box-sizing: border-box; padding: 32px; border-radius: 24px; border: 1px solid var(--divider-color); background: var(--ha-card-background, var(--card-background-color)); }
+      .ico { display: inline-flex; padding: 14px; border-radius: 18px; background: color-mix(in srgb, var(--primary-text-color) 7%, transparent); color: var(--secondary-text-color); --mdc-icon-size: 28px; }
+      h2 { margin: 18px 0 4px; font-size: 24px; font-weight: 500; } .lead { margin: 0; font-size: 16px; color: var(--secondary-text-color); }
+      ul { margin: 20px 0; padding-left: 20px; line-height: 1.5; font-size: 15px; } li + li { margin-top: 6px; }
+      .state { padding: 14px 16px; border-radius: 14px; font-size: 14.5px; line-height: 1.45; background: color-mix(in srgb, var(--primary-text-color) 6%, transparent); }
+      .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+      .btn { display: inline-flex; align-items: center; height: 42px; padding: 0 20px; border-radius: 21px; font-size: 15px; font-weight: 500; text-decoration: none; background: var(--primary-color); color: var(--text-primary-color, #fff); }
+      .btn.plain { background: transparent; color: var(--primary-color); } .btn:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+      .help { flex-basis: 100%; margin: 4px 0 0; font-size: 13px; line-height: 1.45; color: var(--secondary-text-color); }
+      </style>
+      <div class="toolbar">${customElements.get("ha-menu-button") ? "<ha-menu-button></ha-menu-button>" : ""}<cloudless-bar current="${esc(this.page.key)}"></cloudless-bar></div>
+      <div class="scroller"><div class="card">${ico}<h2>${esc(this.page.name)}</h2><p class="lead">${esc(text.lead)}</p>
+        <ul>${text.points.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
+        <div class="state" role="status">${esc(this.state ? t[this.state].replaceAll("{name}", this.page.name) : t.checking)}</div>
+        ${this.state ? `<div class="actions">${this._action(t)}</div>` : ""}</div></div>`;
+    this._sync();
+  }
+
+  _sync() {
+    const menu = this.shadowRoot.querySelector("ha-menu-button");
+    if (menu) Object.assign(menu, { hass: this._hass, narrow: this._narrow });
+    const bar = this.shadowRoot.querySelector("cloudless-bar");
+    if (bar && this._hass) bar.hass = this._hass;
+  }
 }
 
 class CloudlessHubPanel extends HTMLElement {
@@ -221,16 +362,22 @@ class CloudlessHubPanel extends HTMLElement {
     } catch (_err) {
       last = null;
     }
-    const page = find(window.location.pathname.split("/")[2]) || find(last) || pages[0];
+    const page = find(window.location.pathname.split("/")[2]) || find(last) || pages.find((p) => p.panel);
     this.shadowRoot.querySelector(".msg")?.remove();
     if (!page) return this._message(tr(this._hass).empty);
     try {
-      window.localStorage.setItem(LAST, page.key);
+      if (page.panel) window.localStorage.setItem(LAST, page.key);
     } catch (_err) {
       // private windows may refuse
     }
     for (const [key, { box }] of this._pages) box.hidden = key !== page.key;
-    const open = this._pages.get(page.key);
+    let open = this._pages.get(page.key);
+    // It came or went since it was shown last.
+    if (open && open.missing !== !page.panel) {
+      open.box.remove();
+      this._pages.delete(page.key);
+      open = null;
+    }
     const query = new URLSearchParams(window.location.search);
     if (open) open.el?.openAt?.(query);
     else this._create(page);
@@ -246,9 +393,16 @@ class CloudlessHubPanel extends HTMLElement {
   async _create(page) {
     const box = document.createElement("div");
     box.className = "page";
-    const slot = { box, el: null };
+    const slot = { box, el: null, missing: !page.panel };
     this._pages.set(page.key, slot);
     this.shadowRoot.append(box);
+    if (!page.panel) {
+      slot.el = document.createElement("cloudless-info");
+      Object.assign(slot.el, { page, narrow: this._narrow });
+      box.append(slot.el);
+      slot.el.hass = this._hass;
+      return;
+    }
     const custom = page.panel.config._panel_custom;
     try {
       await import(custom.module_url);
@@ -268,4 +422,5 @@ class CloudlessHubPanel extends HTMLElement {
 }
 
 if (!customElements.get("cloudless-bar")) customElements.define("cloudless-bar", CloudlessBar);
+if (!customElements.get("cloudless-info")) customElements.define("cloudless-info", CloudlessInfo);
 if (!customElements.get("cloudless-hub-panel")) customElements.define("cloudless-hub-panel", CloudlessHubPanel);
