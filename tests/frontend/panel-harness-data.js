@@ -135,7 +135,7 @@ function dayPlans(config, rhythmId, start, days) {
   return out;
 }
 
-export function makeHass({ dark = false, language = "de" } = {}) {
+export function makeHass({ dark = false, language = "de", who = true } = {}) {
   let stored = JSON.parse(JSON.stringify(CONFIG));
   const today = new Date();
   const at = (h, m) => new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1, h, m).toISOString();
@@ -156,6 +156,10 @@ export function makeHass({ dark = false, language = "de" } = {}) {
           if (!Object.keys(msg.config.rhythms || {}).length) throw { code: "invalid_format", message: "at least one rhythm required" };
           stored = JSON.parse(JSON.stringify(msg.config));
           return {};
+        case "cloudless_maestro/who":
+          return who
+            ? { available: true, persons: [{ id: "p_alex", name: "Alex", picture: null }, { id: "p_kim", name: "Kim", picture: null }], rooms: [{ name: "Bad", person: "p_alex" }, { name: "Küche", person: null }] }
+            : { available: false, persons: [], rooms: [] };
         case "cloudless_maestro/rhythms":
           return Object.values(stored.rhythms).map((r) => ({ id: r.id, name: r.name, icon: r.icon, kind: r.kind }));
         case "cloudless_maestro/day_plans":

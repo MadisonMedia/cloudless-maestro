@@ -27,6 +27,9 @@ const T = {
     tabs: { phases: "Phasen", routines: "Tagesabläufe", week: "Wochenplan", calendar: "Kalender" },
     newRhythm: "Rhythmus anlegen",
     editRhythm: "Rhythmus bearbeiten",
+    who: "Person in Cloudless Who", whoNone: "Keine", whoTaken: "{name} (hat „{rhythm}“)", whoGone: "Nicht mehr vorhanden",
+    whoRooms: "Diese Räume folgen gerade diesem Rhythmus: {rooms}.", whoNoRooms: "Räume, die dieser Person in Cloudless Who zugeordnet sind, folgen diesem Rhythmus.",
+    whoMissing: "Damit Räume dem Rhythmus einer Person folgen, ist Cloudless Who nötig.",
     noRhythm: "Noch kein Rhythmus angelegt.",
     person: "Person",
     room: "Raum",
@@ -143,6 +146,9 @@ const T = {
     tabs: { phases: "Phases", routines: "Routines", week: "Week plan", calendar: "Calendar" },
     newRhythm: "Add rhythm",
     editRhythm: "Edit rhythm",
+    who: "Person in Cloudless Who", whoNone: "None", whoTaken: "{name} (has “{rhythm}”)", whoGone: "No longer there",
+    whoRooms: "These rooms follow this rhythm now: {rooms}.", whoNoRooms: "Rooms assigned to this person in Cloudless Who follow this rhythm.",
+    whoMissing: "For rooms to follow a person's rhythm, Cloudless Who is needed.",
     noRhythm: "No rhythm yet.",
     person: "Person",
     room: "Room",
@@ -912,13 +918,15 @@ class MaestroPanel extends HTMLElement {
         return;
       case "new-rhythm": {
         const others = Object.values(this.draft.rhythms);
-        this.dlg = { kind: "newRhythm", data: { name: "", icon: "mdi:account", kind: "person", source: others[0]?.id || "", mode: "sync", copyRoutines: false } };
+        this.dlg = { kind: "newRhythm", data: { name: "", icon: "mdi:account", kind: "person", person: "", source: others[0]?.id || "", mode: "sync", copyRoutines: false } };
         this._render();
+        this._loadWho();
         return;
       }
       case "edit-rhythm":
-        this.dlg = { kind: "rhythm", data: { name: r.name, icon: r.icon || "", kind: r.kind || "person" } };
+        this.dlg = { kind: "rhythm", data: { name: r.name, icon: r.icon || "", kind: r.kind || "person", person: r.person || "" } };
         this._render();
+        this._loadWho();
         return;
       case "dlg-kind":
         this.dlg.data.kind = data.value;
@@ -939,6 +947,7 @@ class MaestroPanel extends HTMLElement {
         r.name = d.name.trim();
         r.icon = d.icon || "mdi:account";
         r.kind = d.kind;
+        r.person = (d.kind === "person" && d.person) || null;
         this._markDirty();
         this.dlg = null;
         this._render();
@@ -1117,7 +1126,7 @@ class MaestroPanel extends HTMLElement {
         d[key] = value;
       }
       if (committed && el.type === "checkbox") this._render();
-      if (committed && (key === "ownColor" || key === "icon" || key === "source")) this._render();
+      if (committed && (key === "ownColor" || key === "icon" || key === "source" || key === "person")) this._render();
       return;
     }
     if (f === "routine-name") {
@@ -1217,7 +1226,7 @@ class MaestroPanel extends HTMLElement {
       return;
     }
     const id = uniqueId(d.name, new Set(Object.keys(this.draft.rhythms)));
-    const rhythm = { id, name: d.name.trim(), icon: d.icon || "mdi:account", kind: d.kind, base: "", phases: [], routines: {}, week: [], days: {} };
+    const rhythm = { id, name: d.name.trim(), icon: d.icon || "mdi:account", kind: d.kind, person: (d.kind === "person" && d.person) || null, base: "", phases: [], routines: {}, week: [], days: {} };
     const src = d.source ? this.draft.rhythms[d.source] : null;
     if (src) {
       const map = {};
@@ -1866,6 +1875,34 @@ class MaestroPanel extends HTMLElement {
       <button class="${kind === "room" ? "sel" : ""}" data-act="dlg-kind" data-value="room">${t.room}</button></div></div>`;
   }
 
+  async _loadWho() {
+    try {
+      this.who = await this._hass.callWS({ type: `${WS}/who` });
+    } catch (_err) {
+      this.who = null;
+    }
+    if (this.dlg) this._render();
+  }
+
+  /** The person of Cloudless Who a rhythm belongs to. */
+  _whoField(d) {
+    const t = this.t;
+    if (d.kind !== "person" || !this.who) return "";
+    if (!this.who.available) return `<div class="hint"><span>${t.whoMissing}</span></div>`;
+    const own = this.dlg.kind === "rhythm" ? this.rid : null;
+    const opts = [`<option value="">${t.whoNone}</option>`];
+    if (d.person && !this.who.persons.some((p) => p.id === d.person)) opts.push(`<option value="${escapeHtml(d.person)}" selected>${t.whoGone}</option>`);
+    for (const p of this.who.persons) {
+      const other = Object.values(this.draft.rhythms).find((r) => r.person === p.id && r.id !== own);
+      const label = other ? fmt(t.whoTaken, { name: p.name, rhythm: other.name }) : p.name;
+      opts.push(`<option value="${escapeHtml(p.id)}" ${d.person === p.id ? "selected" : ""} ${other ? "disabled" : ""}>${escapeHtml(label)}</option>`);
+    }
+    const rooms = d.person ? this.who.rooms.filter((x) => x.person === d.person).map((x) => escapeHtml(x.name)) : [];
+    const help = rooms.length ? fmt(t.whoRooms, { rooms: rooms.join(", ") }) : t.whoNoRooms;
+    return `<div class="field"><span class="label">${t.who}</span><select class="input" data-f="dlg.person">${opts.join("")}</select>
+      <span class="thelp" style="font-size:12.5px;color:var(--mz-mut);margin-top:8px;line-height:1.45">${help}</span></div>`;
+  }
+
   _dlgRhythm() {
     const t = this.t;
     const d = this.dlg.data;
@@ -1878,6 +1915,7 @@ class MaestroPanel extends HTMLElement {
       <div class="dbody">${this._error()}${confirm}
         <div class="two"><div class="field"><span class="label">${t.name}</span><input class="input" data-f="dlg.name" value="${escapeHtml(d.name)}"></div>${this._iconField(d.icon)}</div>
         ${this._kindSeg(d.kind)}
+        ${this._whoField(d)}
       </div>
       <div class="dfoot"><button class="btn ghost danger lead" data-act="rhythm-delete">${svg("trash", 16)}${this.dlg.confirmDelete ? t.delete : t.deleteRhythm}</button><span class="spacer"></span>
         <button class="btn ghost" data-act="dlg-cancel">${t.cancel}</button><button class="btn primary" data-act="rhythm-apply">${t.apply}</button></div>
@@ -1902,6 +1940,7 @@ class MaestroPanel extends HTMLElement {
       <div class="dbody">${this._error()}
         <div class="two"><div class="field"><span class="label">${t.name}</span><input class="input" data-f="dlg.name" value="${escapeHtml(d.name)}"></div>${this._iconField(d.icon)}</div>
         ${this._kindSeg(d.kind)}
+        ${this._whoField(d)}
         <div class="field"><span class="label">${t.sourceTitle}</span><select class="input" data-f="dlg.source">${opts}</select></div>
         ${src}
       </div>

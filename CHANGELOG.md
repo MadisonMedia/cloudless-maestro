@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0b2
+
+Restart Home Assistant after updating, then reload the browser or app once.
+
+### Added
+
+- **Rooms follow persons,** together with Cloudless Who. Choose on the Maestro page which person a rhythm belongs to. Every room of Who then gets a sensor with the phase of the person it is assigned to, and changes at once when someone else takes over the room. Without a person the sensor is unknown. Maestro still works without Who.
+
 ## 0.2.0b1
 
 A new start: Maestro is built anew around phases. **Settings of 0.1 are not taken over, and Maestro no longer switches devices itself.** If you need the light rules, the wake-up fade or timed device actions, stay on 0.1.0b4. Restart Home Assistant after updating, reload the browser or app once, and replace the old card on your dashboards.

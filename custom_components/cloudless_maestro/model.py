@@ -124,6 +124,8 @@ RHYTHM = vol.Schema(
         vol.Required("name"): vol.All(str, vol.Strip, vol.Length(min=1, max=60)),
         vol.Optional("icon", default="mdi:account"): vol.All(str, vol.Length(max=80)),
         vol.Optional("kind", default="person"): vol.In(KINDS),
+        # The person of Cloudless Who this rhythm belongs to.
+        vol.Optional("person", default=None): vol.Any(None, vol.All(str, vol.Length(min=1, max=60))),
         vol.Required("base"): _id,
         vol.Required("phases"): [_id],
         vol.Optional("routines", default=dict): {_id: ROUTINE},
@@ -150,9 +152,16 @@ def validate_config(data: Any) -> dict[str, Any]:
     for pid, phase in phases.items():
         if phase["id"] != pid:
             raise vol.Invalid(f"phase key {pid!r} does not match its id {phase['id']!r}")
+    owners: dict[str, str] = {}
     for rid, rhythm in config["rhythms"].items():
         if rhythm["id"] != rid:
             raise vol.Invalid(f"rhythm key {rid!r} does not match its id {rhythm['id']!r}")
+        if rhythm["kind"] != "person":
+            rhythm["person"] = None
+        if (person := rhythm["person"]) is not None:
+            if person in owners:
+                raise vol.Invalid(f"rhythms {owners[person]!r} and {rid!r} belong to the same person")
+            owners[person] = rid
         used = list(dict.fromkeys(rhythm["phases"]))
         if rhythm["base"] not in used:
             used.insert(0, rhythm["base"])

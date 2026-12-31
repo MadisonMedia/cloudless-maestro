@@ -12,7 +12,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
-from .const import CONF_SIDEBAR, DOMAIN, SIGNAL_READY, STORAGE_KEY, STORAGE_VERSION
+from .const import CONF_SIDEBAR, DOMAIN, ROOMS_DEVICE, SIGNAL_READY, STORAGE_KEY, STORAGE_VERSION
 from .frontend import async_register_card, async_register_panel
 from .maestro import Maestro
 from .services import async_register_services
@@ -87,7 +87,8 @@ async def async_remove_config_entry_device(
     """Let devices of earlier versions be deleted. Rhythms that exist are deleted on the Maestro page."""
     maestro: Maestro | None = getattr(entry, "runtime_data", None)
     rhythms = maestro.config["rhythms"] if maestro is not None else {}
-    return not any(domain == DOMAIN and rid in rhythms for domain, rid in device.identifiers)
+    in_use = {*rhythms, ROOMS_DEVICE} if maestro is not None and maestro.who.available else set(rhythms)
+    return not any(domain == DOMAIN and key in in_use for domain, key in device.identifiers)
 
 
 async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

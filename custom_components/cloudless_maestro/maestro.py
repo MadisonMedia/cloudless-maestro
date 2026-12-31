@@ -21,6 +21,7 @@ import voluptuous as vol
 
 from . import engine
 from .const import (
+    ANY_RHYTHM,
     DOMAIN,
     EVENT_PHASE_CHANGED,
     KEEP_DAYS,
@@ -31,6 +32,7 @@ from .const import (
 )
 from .defaults import default_config
 from .model import hm, prune_days, validate_config
+from .who_link import WhoLink
 
 EntityFactory = Callable[[str], list[Any]]
 
@@ -62,6 +64,7 @@ class Maestro:
         self.evaluations: dict[str, engine.Evaluation] = {}
         self._listeners: dict[str, list[CALLBACK_TYPE]] = {}
         self._timers: dict[str, CALLBACK_TYPE] = {}
+        self.who = WhoLink(hass)
         self._factories: list[tuple[EntityFactory, Callable[[list[Any]], None]]] = []
         self._sun_cache: dict[tuple[str, date], datetime | None] = {}
         self._last: dict[str, tuple[Any, ...]] = {}
@@ -95,6 +98,7 @@ class Maestro:
 
     async def async_stop(self) -> None:
         """Cancel timers and write pending data."""
+        self.who.async_stop()
         for cancel in self._timers.values():
             cancel()
         self._timers.clear()
@@ -130,8 +134,14 @@ class Maestro:
 
         return remove
 
+    def rhythm_of_person(self, person: str | None) -> str | None:
+        """Return the rhythm that belongs to a person of Who."""
+        if person is None:
+            return None
+        return next((rid for rid, r in self.config["rhythms"].items() if r.get("person") == person), None)
+
     def _notify(self, rid: str) -> None:
-        for listener in list(self._listeners.get(rid, [])):
+        for listener in [*self._listeners.get(rid, []), *self._listeners.get(ANY_RHYTHM, [])]:
             listener()
 
     # Sun
@@ -172,6 +182,7 @@ class Maestro:
     @callback
     def async_start(self) -> None:
         """Evaluate all rhythms and start their timers."""
+        self.who.async_start()
         for rid in list(self.config["rhythms"]):
             self.refresh(rid)
 
