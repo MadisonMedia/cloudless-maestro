@@ -1,3 +1,5 @@
+<img src="https://raw.githubusercontent.com/MadisonMedia/cloudless-maestro/main/custom_components/cloudless_maestro/brand/icon@2x.png" alt="Maestro-Logo: oben Tag, unten Nacht" width="120">
+
 # Cloudless Maestro
 
 Eine Home-Assistant-Integration, die weiß, welche Phase des Tages gerade gilt. Du richtest Phasen wie Morgen, Abend oder Schlafenszeit einmal ein und stellst daraus Tagesabläufe für Werktag und Wochenende zusammen. Maestro sagt deinen Dashboards und Automationen, was jetzt gilt und was als Nächstes kommt. Ändert sich dein Tag, änderst du den Plan und nicht deine Automationen.

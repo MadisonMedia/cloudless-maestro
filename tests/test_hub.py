@@ -50,12 +50,15 @@ async def test_pages_and_entries(hass: HomeAssistant, scripts: set[str], hass_st
     assert panels["cloudless-one"].config["cloudless"]["log"] == "cloudless_one/log"
     assert panels["cloudless-two"].config["cloudless"]["log"] is None
     assert all(panel.require_admin and panel.sidebar_title is None for panel in panels.values())
-    assert len(scripts) == 1
+    names = sorted(url.split("?")[0].rsplit("/", 1)[1] for url in scripts)
+    assert names == ["cloudless-icon.js", "cloudless-settings.js"]
 
     await hub.async_set({"sidebar": True, "settings_entry": False})
     assert panels[HUB_URL].sidebar_title == "Cloudless"
+    assert panels[HUB_URL].sidebar_icon == "cloudless:cloudless"
     assert panels["cloudless-one"].sidebar_title is None
-    assert scripts == set()
+    # The logo for the entry in the sidebar, but no longer the entry in the settings.
+    assert [url.split("?")[0].rsplit("/", 1)[1] for url in scripts] == ["cloudless-icon.js"]
     # Joining again, as after a reload, changes nothing.
     own = panels["cloudless-one"]
     await _join(hub, "one")

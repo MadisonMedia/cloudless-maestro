@@ -5,11 +5,13 @@
 const HUB = "/cloudless";
 const LAST = "cloudless-hub-page";
 const LOG_FILE = `${new URL("cloudless-log.js", import.meta.url).href}${new URL(import.meta.url).search}`;
+// The icon for the entry in the sidebar, which can be turned on here.
+import(`${new URL("cloudless-icon.js", import.meta.url).href}${new URL(import.meta.url).search}`).catch(() => {});
 
 // The building blocks that can take part. Those that are not there yet are gray in the header and say what they add.
 const CATALOG = [
   {
-    key: "cloudless-who", domain: "cloudless_who", name: "Who", icon: "mdi:account-switch", order: 10,
+    key: "cloudless-who", domain: "cloudless_who", name: "Who", icon: "mdi:account-switch", logo: "who.svg", order: 10,
     de: {
       lead: "Personen, Rechte und Räume für dein Zuhause.",
       points: ["Personen mit eigenem Bild und auf Wunsch einer PIN", "Rechte je Person und Funktion: erlaubt, mit PIN oder gesperrt", "Schneller Wechsel der Person an jedem Dashboard", "Mit Maestro: Räume folgen dem Rhythmus der Person, der sie zugeordnet sind"],
@@ -20,7 +22,7 @@ const CATALOG = [
     },
   },
   {
-    key: "cloudless-maestro", domain: "cloudless_maestro", name: "Maestro", icon: "mdi:metronome", order: 20,
+    key: "cloudless-maestro", domain: "cloudless_maestro", name: "Maestro", icon: "mdi:metronome", logo: "maestro.svg", order: 20,
     de: {
       lead: "Dein Tag in Phasen, vom Wecker bis zur Schlafenszeit.",
       points: ["Phasen wie Morgen, Abend oder Party, die deine Automationen nutzen können", "Tagesabläufe, Wochenplan und Kalender für jede Person", "Eine Karte mit Uhr, aktueller Phase und dem ganzen Tag", "Mit Who: Jeder Raum zeigt die Phase der Person, der er zugeordnet ist"],
@@ -65,6 +67,10 @@ const T = {
 const tr = (hass) => ((hass?.language || hass?.locale?.language || "en").startsWith("de") ? T.de : T.en);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const icon = (path) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"></path></svg>`;
+
+const picture = (file, size, cls = "") => `<img ${cls && `class="${cls}"`} src="${esc(new URL(file, import.meta.url).href + new URL(import.meta.url).search)}" width="${size}" height="${size}" alt="">`;
+/** The logo of a section, or its icon as long as there is no logo here. */
+const symbol = (page, size) => (page.logo ? picture(page.logo, size) : customElements.get("ha-icon") ? `<ha-icon icon="${esc(page.icon)}"></ha-icon>` : "");
 
 /** All sections for the header; `panel` is missing for building blocks that are not there. */
 const pagesOf = (hass) => {
@@ -132,9 +138,8 @@ class CloudlessBar extends HTMLElement {
     const pills = pages
       .map((p) => {
         const on = p.key === current;
-        const ico = customElements.get("ha-icon") ? `<ha-icon icon="${esc(p.icon)}"></ha-icon>` : "";
         const label = p.panel ? p.name : `${p.name} (${t.missing})`;
-        return `<button class="pill ${on ? "on" : ""} ${p.panel ? "" : "off"}" data-key="${esc(p.key)}" ${on ? 'aria-current="page"' : ""} title="${esc(label)}" aria-label="${esc(label)}">${ico}<span>${esc(p.name)}</span></button>`;
+        return `<button class="pill ${on ? "on" : ""} ${p.panel ? "" : "off"}" data-key="${esc(p.key)}" ${on ? 'aria-current="page"' : ""} title="${esc(label)}" aria-label="${esc(label)}">${symbol(p, 22)}<span>${esc(p.name)}</span></button>`;
       })
       .join("");
     this.shadowRoot.innerHTML = `<style>
@@ -149,9 +154,12 @@ class CloudlessBar extends HTMLElement {
       .pill:hover { opacity: 1; }
       .pill.on { opacity: 1; font-weight: 500; background: color-mix(in srgb, currentColor 10%, transparent); }
       .pill.off:not(.on) { opacity: .38; } .pill.off:not(.on):hover { opacity: .6; }
+      img { display: block; flex: none; } .brand { margin: 0 6px 0 8px; }
+      @container (max-width: 520px) { .brand { display: none; } }
       @container (max-width: 420px) { .pill:not(.on) span { display: none; } .pill:not(.on) { padding: 0 10px; } .pill { font-size: 15px; } }
       </style>
       ${back ? `<button class="round" data-back aria-label="${t.back}" title="${t.back}">${icon("M19 12H5M11 6l-6 6 6 6")}</button>` : ""}
+      ${picture("cloudless.svg", 28, "brand")}
       <nav aria-label="${t.pages}">${pills}</nav>
       <button class="round" data-settings aria-label="${t.settings}" title="${t.settings}">${icon("M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4")}</button>`;
   }
@@ -272,7 +280,7 @@ class CloudlessInfo extends HTMLElement {
   _render() {
     const t = tr(this._hass);
     const text = this.page[t === T.de ? "de" : "en"];
-    const ico = customElements.get("ha-icon") ? `<span class="ico"><ha-icon icon="${esc(this.page.icon)}"></ha-icon></span>` : "";
+    const ico = `<span class="ico">${symbol(this.page, 40)}</span>`;
     this.shadowRoot.innerHTML = `<style>
       :host { display: flex; flex-direction: column; height: 100%; background: var(--primary-background-color); color: var(--primary-text-color); font-family: var(--ha-font-family-body, Roboto, system-ui, sans-serif); }
       .toolbar { display: flex; align-items: center; gap: 4px; height: var(--header-height, 56px); padding: 0 12px; flex: none; box-sizing: border-box; background: var(--app-header-background-color, var(--primary-background-color));
