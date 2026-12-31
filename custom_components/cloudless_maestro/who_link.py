@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
-import importlib
+import sys
 from typing import Any
 
 from homeassistant.config_entries import SIGNAL_CONFIG_ENTRY_CHANGED, ConfigEntry, ConfigEntryChange
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.importlib import async_import_module
 
 WHO_DOMAIN = "cloudless_who"
+WHO_API = f"custom_components.{WHO_DOMAIN}.api"
 
 
 class WhoLink:
@@ -60,8 +62,18 @@ class WhoLink:
             self._unsub_who = None
         self._followed = self._who
         if self._followed is not None:
-            api = importlib.import_module(f"custom_components.{WHO_DOMAIN}.api")
-            self._unsub_who = api.async_subscribe(self.hass, self._notify)
+            if (api := sys.modules.get(WHO_API)) is not None:
+                self._unsub_who = api.async_subscribe(self.hass, self._notify)
+            else:
+                self.hass.async_create_task(self._async_load(self._followed), "cloudless_maestro who")
+
+    async def _async_load(self, who: Any) -> None:
+        """Import the interface of Who outside the event loop, then follow it."""
+        await async_import_module(self.hass, WHO_API)
+        # Maestro may have stopped, or Who may have been reloaded, while the import ran.
+        if self._followed is who and self._unsub_who is None:
+            self._follow()
+            self._notify()
 
     @callback
     def async_add_listener(self, listener: CALLBACK_TYPE) -> CALLBACK_TYPE:
