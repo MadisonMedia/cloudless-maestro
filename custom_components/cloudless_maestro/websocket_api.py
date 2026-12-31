@@ -50,7 +50,7 @@ def ws_rhythms(hass: HomeAssistant, connection: websocket_api.ActiveConnection, 
     connection.send_result(
         msg["id"],
         [
-            {"id": r["id"], "name": r["name"], "icon": r["icon"], "kind": r["kind"]}
+            {"id": r["id"], "name": r["name"], "icon": r["icon"], "kind": r["kind"], "person": r["person"]}
             for r in maestro.config["rhythms"].values()
         ],
     )

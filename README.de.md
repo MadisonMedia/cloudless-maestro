@@ -39,7 +39,7 @@ Benötigt Home Assistant 2026.11 oder neuer.
 
 [![Home Assistant öffnen und die Einrichtung von Maestro starten.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=cloudless_maestro)
 
-Gehe zu **Einstellungen → Geräte & Dienste → Integration hinzufügen → Cloudless Maestro**. Maestro beginnt mit einem Rhythmus, Beispielphasen, einem Werktag und einem Wochenende. Ändern kannst du sie auf der Maestro-Seite. Du erreichst sie über das Gerät des Rhythmus, über die Karte und auf Wunsch über die Seitenleiste. Öffnen können sie nur Administratoren.
+Gehe zu **Einstellungen → Geräte & Dienste → Integration hinzufügen → Cloudless Maestro**. Maestro beginnt mit einem Rhythmus, Beispielphasen, einem Werktag und einem Wochenende. Ändern kannst du sie auf der Maestro-Seite. Du erreichst sie über **Cloudless** in den Einstellungen von Home Assistant, über das Zahnrad der Integration unter Geräte & Dienste, über das Gerät des Rhythmus und über die Karte. Mit den Reglern im Kopf der Seite schaltest du den Eintrag in den Einstellungen aus und einen in der Seitenleiste ein. Öffnen können sie nur Administratoren.
 
 1. **Phasen:** Name, Symbol, Farbe und ob die Phase in der Karte als Schnellwahl erscheint, eine Bestätigung braucht oder wichtig ist.
 2. **Tagesabläufe:** welche Phase von wann bis wann läuft. Ein Ende kann auch der Beginn des nächsten Eintrags sein.
@@ -107,7 +107,7 @@ actions:
 - Ersetze die alte Maestro-Karte auf deinen Dashboards durch die neue.
 - Maestro führt jetzt alle Rhythmen in einem Eintrag. Hattest du mehrere, zeigen die übrigen unter **Geräte & Dienste** einen Fehler. Lösche sie erst, wenn du nicht mehr zu 0.1 zurückwillst, denn ihre Einstellungen für 0.1 gehen damit verloren.
 - Das Gerät von 0.1 bleibt mit nicht verfügbaren Entitäten stehen. Du kannst es auf seiner Geräteseite löschen.
-- Die Seite steht nicht mehr von selbst in der Seitenleiste. Einschalten kannst du sie in den Optionen der Integration.
+- Die Seite steht nicht mehr von selbst in der Seitenleiste. Einen gemeinsamen Eintrag „Cloudless“ schaltest du mit den Reglern im Kopf der Seite ein.
 
 ## Entwicklung
 

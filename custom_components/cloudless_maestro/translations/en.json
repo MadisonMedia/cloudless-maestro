@@ -6,20 +6,9 @@
     "step": {
       "user": {
         "title": "Set up Maestro",
-        "description": "Maestro creates a first rhythm with example phases. Everything else is set up on the Maestro page. You reach it from a rhythm's device, from the card or, if you like, from the sidebar.",
+        "description": "Maestro creates a first rhythm with example phases. Everything else is set up on the Maestro page. You reach it through the gear here, from a rhythm's device or from the card.",
         "data": {
-          "sidebar": "Show Maestro in the sidebar"
-        }
-      }
-    }
-  },
-  "options": {
-    "step": {
-      "init": {
-        "title": "Maestro",
-        "description": "The Maestro page is at [{url}]({url}). You also reach it from a rhythm's device and from the gear in the card.",
-        "data": {
-          "sidebar": "Show Maestro in the sidebar"
+          "sidebar": "Show Cloudless in the sidebar"
         }
       }
     }

@@ -13,7 +13,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
 from .const import CONF_SIDEBAR, DOMAIN, ROOMS_DEVICE, SIGNAL_READY, STORAGE_KEY, STORAGE_VERSION
-from .frontend import async_register_card, async_register_panel
+from .frontend import async_register_card, async_register_panel, async_unregister_panel
 from .maestro import Maestro
 from .services import async_register_services
 from .websocket_api import async_register_websocket_commands
@@ -60,7 +60,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: MaestroConfigEntry) -> b
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     maestro.async_start()
     async_dispatcher_send(hass, SIGNAL_READY, maestro)
-    entry.async_on_unload(entry.add_update_listener(_async_options_updated))
     return True
 
 
@@ -81,6 +80,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
         if heir is not None and not hass.config_entries.async_loaded_entries(DOMAIN):
             hass.config_entries.async_schedule_reload(heir)
         return
+    await async_unregister_panel(hass)
     await Store(hass, STORAGE_VERSION, STORAGE_KEY).async_remove()
 
 
@@ -101,8 +101,3 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     Leaving it untouched keeps the way back to the earlier version open.
     """
     return True
-
-
-async def _async_options_updated(hass: HomeAssistant, entry: MaestroConfigEntry) -> None:
-    """Show or hide the page in the sidebar."""
-    await async_register_panel(hass, bool(entry.options.get(CONF_SIDEBAR, False)))

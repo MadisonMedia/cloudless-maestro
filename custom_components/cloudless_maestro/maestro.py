@@ -679,9 +679,8 @@ class Maestro:
     # Whole configuration (Maestro page)
 
     def export_config(self) -> dict[str, Any]:
-        """Return a copy of the configuration with the sidebar setting."""
+        """Return a copy of the configuration with its revision."""
         config = copy.deepcopy(self.config)
-        config["settings"] = {"sidebar": bool(self.entry.options.get("sidebar", False))}
         config["revision"] = self.revision
         return config
 
@@ -694,7 +693,6 @@ class Maestro:
     async def async_set_config(self, data: dict[str, Any]) -> None:
         """Replace the configuration from the Maestro page."""
         config = validate_config(copy.deepcopy(data))
-        sidebar = config.pop("settings", {}).get("sidebar")
         old_rhythms = set(self.config["rhythms"])
         new_rhythms = set(config["rhythms"])
         self.config = {**config, "settings": {}}
@@ -716,8 +714,6 @@ class Maestro:
                 add(entities)
         for rid in new_rhythms:
             self.refresh(rid)
-        if sidebar is not None and sidebar != bool(self.entry.options.get("sidebar", False)):
-            self.hass.config_entries.async_update_entry(self.entry, options={**self.entry.options, "sidebar": sidebar})
 
     async def _async_remove_rhythm(self, rid: str) -> None:
         if (cancel := self._timers.pop(rid, None)) is not None:

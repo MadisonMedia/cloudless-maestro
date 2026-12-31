@@ -39,7 +39,7 @@ Requires Home Assistant 2026.11 or newer.
 
 [![Open Home Assistant and start setting up Maestro.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=cloudless_maestro)
 
-Go to **Settings → Devices & services → Add integration → Cloudless Maestro**. Maestro starts with one rhythm, example phases, a workday and a weekend. Change them on the Maestro page, which you reach from the rhythm's device, from the card or, if you like, from the sidebar. Only administrators can open it.
+Go to **Settings → Devices & services → Add integration → Cloudless Maestro**. Maestro starts with one rhythm, example phases, a workday and a weekend. Change them on the Maestro page, which you reach through **Cloudless** in the settings of Home Assistant, the gear of the integration under Devices & services, the rhythm's device or the card. The sliders in the header turn the entry in the settings off and one in the sidebar on. Only administrators can open it.
 
 1. **Phases:** name, icon, color, and whether the phase appears in the card for a quick start, needs a confirmation or is important.
 2. **Routines:** which phase runs from when to when. An end can also be the start of the next entry.
@@ -107,7 +107,7 @@ actions:
 - Replace the old Maestro card on your dashboards with the new one.
 - Maestro now keeps all rhythms in one entry. If you had several, the others show an error under **Devices & services**. Delete them only once you no longer want to go back to 0.1, because their settings for 0.1 go with them.
 - The device of 0.1 stays with unavailable entities. You can delete it on its device page.
-- The page is no longer in the sidebar by default. Turn it on in the options of the integration.
+- The page is no longer in the sidebar by default. Turn a shared entry “Cloudless” on with the sliders in the header of the page.
 
 ## Development
 

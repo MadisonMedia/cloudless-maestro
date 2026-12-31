@@ -29,6 +29,7 @@ const T = {
     editRhythm: "Rhythmus bearbeiten",
     who: "Person in Cloudless Who", whoNone: "Keine", whoTaken: "{name} (hat „{rhythm}“)", whoGone: "Nicht mehr vorhanden",
     whoRooms: "Diese Räume folgen gerade diesem Rhythmus: {rooms}.", whoNoRooms: "Räume, die dieser Person in Cloudless Who zugeordnet sind, folgen diesem Rhythmus.",
+    whoOpen: "Person in Who öffnen", whoOpenAll: "Who öffnen",
     whoMissing: "Damit Räume dem Rhythmus einer Person folgen, ist Cloudless Who nötig.",
     noRhythm: "Noch kein Rhythmus angelegt.",
     person: "Person",
@@ -148,6 +149,7 @@ const T = {
     editRhythm: "Edit rhythm",
     who: "Person in Cloudless Who", whoNone: "None", whoTaken: "{name} (has “{rhythm}”)", whoGone: "No longer there",
     whoRooms: "These rooms follow this rhythm now: {rooms}.", whoNoRooms: "Rooms assigned to this person in Cloudless Who follow this rhythm.",
+    whoOpen: "Open person in Who", whoOpenAll: "Open Who",
     whoMissing: "For rooms to follow a person's rhythm, Cloudless Who is needed.",
     noRhythm: "No rhythm yet.",
     person: "Person",
@@ -554,6 +556,7 @@ class MaestroPanel extends HTMLElement {
       this._bind();
       this._load();
     }
+    this._syncMenu();
   }
 
   get hass() {
@@ -576,6 +579,9 @@ class MaestroPanel extends HTMLElement {
 
   set panel(value) {
     this._panel = value;
+    // The header that all Cloudless pages share.
+    const hub = value?.config?.cloudless?.hub;
+    if (hub && !customElements.get("cloudless-bar")) import(hub).then(() => this._hass && this._render(), () => {});
   }
 
   get t() {
@@ -583,8 +589,17 @@ class MaestroPanel extends HTMLElement {
   }
 
   connectedCallback() {
-    const q = new URLSearchParams(window.location.search);
-    if (q.get("rhythm")) this.rid = q.get("rhythm");
+    this.openAt(new URLSearchParams(window.location.search));
+  }
+
+  /** Show what the address asks for: `rhythm` and `tab`. */
+  openAt(q) {
+    const rid = q.get("rhythm");
+    if (rid && rid !== this.rid && (!this.draft || this.draft.rhythms[rid])) {
+      this.rid = rid;
+      this.routineId = null;
+      if (this.draft) this._fetchPlans();
+    }
     if (q.get("tab") && T.de.tabs[q.get("tab")]) this.tab = q.get("tab");
     if (this.config) this._render();
   }
@@ -927,6 +942,9 @@ class MaestroPanel extends HTMLElement {
         this.dlg = { kind: "rhythm", data: { name: r.name, icon: r.icon || "", kind: r.kind || "person", person: r.person || "" } };
         this._render();
         this._loadWho();
+        return;
+      case "open-who":
+        window.cloudlessHub.open("cloudless-who", data.id ? `person=${encodeURIComponent(data.id)}` : "tab=persons", this);
         return;
       case "dlg-kind":
         this.dlg.data.kind = data.value;
@@ -1496,6 +1514,8 @@ class MaestroPanel extends HTMLElement {
       btn.hass = this._hass;
       btn.narrow = this._narrow;
     }
+    const bar = this.shadowRoot?.querySelector("cloudless-bar");
+    if (bar) bar.hass = this._hass;
   }
 
   // ---- rendering -------------------------------------------------------------
@@ -1530,7 +1550,7 @@ class MaestroPanel extends HTMLElement {
 
     this.shadowRoot.innerHTML = `<style>${CSS}</style>
       <div class="root">
-        <div class="toolbar">${menu}<div class="title">${t.title}</div></div>
+        <div class="toolbar">${menu}${customElements.get("cloudless-bar") ? `<cloudless-bar current="cloudless-maestro"></cloudless-bar>` : `<div class="title">${t.title}</div>`}</div>
         <div class="scroller">${body}</div>
       </div>
       ${this.dlg ? this._renderDialog() : ""}
@@ -1900,7 +1920,8 @@ class MaestroPanel extends HTMLElement {
     const rooms = d.person ? this.who.rooms.filter((x) => x.person === d.person).map((x) => escapeHtml(x.name)) : [];
     const help = rooms.length ? fmt(t.whoRooms, { rooms: rooms.join(", ") }) : t.whoNoRooms;
     return `<div class="field"><span class="label">${t.who}</span><select class="input" data-f="dlg.person">${opts.join("")}</select>
-      <span class="thelp" style="font-size:12.5px;color:var(--mz-mut);margin-top:8px;line-height:1.45">${help}</span></div>`;
+      <span class="thelp" style="font-size:12.5px;color:var(--mz-mut);margin-top:8px;line-height:1.45">${help}</span>
+      ${window.cloudlessHub ? `<button class="btn" style="margin-top:12px;align-self:flex-start" data-act="open-who" data-id="${escapeHtml(d.person || "")}">${d.person ? t.whoOpen : t.whoOpenAll}</button>` : ""}</div>`;
   }
 
   _dlgRhythm() {
