@@ -16,6 +16,7 @@ Restart Home Assistant after updating, then reload the browser or app once.
 
 - The gear of the integration under Devices & services opens the Maestro page directly.
 - The option for a sidebar entry of Maestro alone is gone. If it was on, the shared entry is on after the update.
+- Maestro has a new logo.
 
 ## 0.2.0b1
 
