@@ -6,12 +6,13 @@ import hashlib
 import logging
 from pathlib import Path
 
-from homeassistant.components import frontend, panel_custom
+from homeassistant.components import frontend
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.start import async_at_started
 
 from .const import DOMAIN, PANEL_COMPONENT, PANEL_URL, URL_STATIC
+from .hub import get_hub
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -79,16 +80,20 @@ async def async_register_resource(hass: HomeAssistant, url: str) -> None:
 
 
 async def async_register_panel(hass: HomeAssistant, sidebar: bool) -> None:
-    """Register the page, in the sidebar only if wanted."""
+    """Register the page, on the shared Cloudless page too. `sidebar` counts only the first time."""
     version = await _async_static(hass)
-    if PANEL_URL in hass.data.get(frontend.DATA_PANELS, {}):
-        frontend.async_remove_panel(hass, PANEL_URL)
-    await panel_custom.async_register_panel(
-        hass,
-        frontend_url_path=PANEL_URL,
-        webcomponent_name=PANEL_COMPONENT,
-        sidebar_title="Maestro" if sidebar else None,
-        sidebar_icon="mdi:metronome" if sidebar else None,
+    await get_hub(hass).async_join(
+        domain=DOMAIN,
+        name="Maestro",
+        icon="mdi:metronome",
+        order=20,
+        url_path=PANEL_URL,
+        component=PANEL_COMPONENT,
         module_url=f"{URL_STATIC}/{PANEL_FILE}?v={version}",
-        require_admin=True,
+        sidebar=sidebar,
     )
+
+
+async def async_unregister_panel(hass: HomeAssistant) -> None:
+    """Take the page away for good."""
+    await get_hub(hass).async_leave(DOMAIN, PANEL_URL)

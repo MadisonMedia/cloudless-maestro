@@ -130,7 +130,9 @@ async def test_websocket(hass: HomeAssistant, setup_maestro, hass_ws_client, has
 
     await client.send_json({"id": 1, "type": f"{DOMAIN}/rhythms"})
     msg = await client.receive_json()
-    assert msg["result"] == [{"id": rid, "name": "Mein Rhythmus", "icon": "mdi:account", "kind": "person"}]
+    assert msg["result"] == [
+        {"id": rid, "name": "Mein Rhythmus", "icon": "mdi:account", "kind": "person", "person": None}
+    ]
 
     with _sun():
         await client.send_json({"id": 2, "type": f"{DOMAIN}/subscribe", "rhythm_id": rid})
@@ -195,7 +197,7 @@ async def test_save_adds_and_removes_rhythms(
     client = await hass_ws_client(hass, await _token(hass, hass_admin_user))
     await client.send_json({"id": 1, "type": f"{DOMAIN}/config"})
     config = (await client.receive_json())["result"]
-    assert config["settings"] == {"sidebar": False}
+    assert config["settings"] == {}
 
     child = copy.deepcopy(config["rhythms"][rid])
     child.update({"id": "r_kind", "name": "Kinderzimmer", "kind": "room", "days": {}})

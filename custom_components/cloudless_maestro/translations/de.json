@@ -6,20 +6,9 @@
     "step": {
       "user": {
         "title": "Maestro einrichten",
-        "description": "Maestro legt einen ersten Rhythmus mit Beispielphasen an. Alles Weitere stellst du auf der Maestro-Seite ein. Du erreichst sie über das Gerät eines Rhythmus, über die Karte oder, wenn du willst, über die Seitenleiste.",
+        "description": "Maestro legt einen ersten Rhythmus mit Beispielphasen an. Alles Weitere stellst du auf der Maestro-Seite ein. Du erreichst sie über das Zahnrad hier, über das Gerät eines Rhythmus oder über die Karte.",
         "data": {
-          "sidebar": "Maestro in der Seitenleiste zeigen"
-        }
-      }
-    }
-  },
-  "options": {
-    "step": {
-      "init": {
-        "title": "Maestro",
-        "description": "Die Maestro-Seite liegt unter [{url}]({url}). Du erreichst sie auch über das Gerät eines Rhythmus und über das Zahnrad in der Karte.",
-        "data": {
-          "sidebar": "Maestro in der Seitenleiste zeigen"
+          "sidebar": "Cloudless in der Seitenleiste zeigen"
         }
       }
     }
